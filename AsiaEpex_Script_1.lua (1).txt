@@ -1,0 +1,131 @@
+-- =====================================================================
+-- ASIA EPEX - ASIAEDITION UTILITY HUB (UPGRADED VERSION)
+-- =====================================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local TeleportService = game:GetService("TeleportService")
+
+local LocalPlayer = Players.LocalPlayer
+
+-- Dọn dẹp kết nối cũ nếu có trước khi chạy mới
+if getgenv and getgenv().ASIA_EPEX_CLEANUP then
+    pcall(getgenv().ASIA_EPEX_CLEANUP)
+end
+
+local Connections = {}
+local function Track(conn)
+    if conn then
+        table.insert(Connections, conn)
+    end
+    return conn
+end
+
+local function Cleanup()
+    for _, conn in ipairs(Connections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(Connections)
+end
+
+if getgenv then
+    getgenv().ASIA_EPEX_CLEANUP = Cleanup
+end
+
+-- Tải thư viện UI ASIAEDITION an toàn
+local success, Library = pcall(function()
+    return loadstring(game:HttpGet("https://hidex-script-gaurd.ai.studio/raw/WBUfu66KdBOQPdAv-aBY"))()
+end)
+
+if not success or not Library then
+    warn("[ASIA EPEX]: Không thể tải thư viện UI ASIAEDITION!")
+    return
+end
+
+-- Khởi tạo cửa sổ Hub
+local window = Library:CreateWindow({
+    name = "ASIA EPEX Hub",
+    subtitle = "UNC Universal Script",
+    logo = nil,
+    sidebarLayout = true,
+})
+
+-- Tạo các Tab chức năng
+local homeTab = window:CreateTab({ name = "Home" })
+local playerTab = window:CreateTab({ name = "Player" })
+local visualsTab = window:CreateTab({ name = "Visuals" })
+local miscTab = window:CreateTab({ name = "Misc" })
+
+-- 1. Tab Home
+homeTab:CreateToggle({
+    name = "Trạng thái Hub Hoạt Động",
+    currentValue = true,
+    callback = function(value)
+        print("Hub Active:", value)
+    end,
+})
+
+homeTab:CreateButton({
+    name = "Thông báo Chào mừng",
+    callback = function()
+        window:Notify({ title = "ASIA EPEX Hub", content = "Xin chào, " .. LocalPlayer.Name .. "!" })
+    end,
+})
+
+-- 2. Tab Player
+local customWalkSpeed = 16
+playerTab:CreateToggle({
+    name = "Bật Tốc độ Chạy (WalkSpeed 32)",
+    callback = function(value)
+        Track(RunService.RenderStepped:Connect(function()
+            if value and LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid") then
+                LocalPlayer.Character:FindFirstChildOfClass("Humanoid").WalkSpeed = 32
+            end
+        end))
+    end,
+})
+
+playerTab:CreateToggle({
+    name = "Nhảy Vô Hạn (Infinite Jump)",
+    callback = function(value)
+        if value then
+            Track(UserInputService.JumpRequest:Connect(function()
+                local char = LocalPlayer.Character
+                if char and char:FindFirstChildOfClass("Humanoid") then
+                    char:FindFirstChildOfClass("Humanoid"):ChangeState(Enum.HumanoidStateType.Jumping)
+                end
+            end))
+        else
+            Cleanup()
+        end
+    end,
+})
+
+-- 3. Tab Visuals
+visualsTab:CreateToggle({
+    name = "Đêm Sáng (FullBright)",
+    callback = function(value)
+        Lighting.ClockTime = value and 14 or 0
+    end,
+})
+
+-- 4. Tab Misc
+miscTab:CreateButton({
+    name = "Vào lại Server (Rejoin)",
+    callback = function()
+        TeleportService:Teleport(game.PlaceId, LocalPlayer)
+    end,
+})
+
+miscTab:CreateButton({
+    name = "Tắt hoàn toàn Hub (Unload)",
+    callback = function()
+        Cleanup()
+        window:Notify({ title = "ASIA EPEX Hub", content = "Đã dọn dẹp và tắt Hub thành công!" })
+    end,
+})
+
+-- Thông báo khi tải xong
+window:Notify({ title = "ASIA EPEX Hub", content = "Khởi chạy thành công giao diện ASIAEDITION!" })
