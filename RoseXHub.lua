@@ -1,17 +1,16 @@
 -- ============================================================================
--- RoseXHub v3.2 — Blox Fruits (Full Optimized & Rayfield Gen2 Edition)
--- Fix: Loại bỏ while-loop vô hạn (chuyển Scheduler sang RunService.Heartbeat),
---      truyền self đúng cho callback, IsA-check remote, LoopId cho Noclip,
---      xử lý pcall có cảnh báo, throttle Fruit ESP.
+-- RoseXHub v3.4.2 — Blox Fruits (Space Hub UI + Custom Icon 79782934897116)
+-- UI: Space Hub UI Library (MobileButton + Auto Save Config)
+-- Icon: rbxassetid://79782934897116
 -- ============================================================================
 
--- [1] SHIM MÔI TRƯỜNG & DỌN DẸP BẢN CŨ
+local ICON_ASSET_ID = "rbxassetid://79782934897116"
+
+-- [1] SHIM MÔI TRƯỜNG & DỌN DẸP
 local genv = (typeof(getgenv) == "function" and getgenv()) or _G
 if genv.RoseXHub_Cleanup then
-    local okClean, errClean = pcall(genv.RoseXHub_Cleanup)
-    if not okClean and errClean then
-        warn("[RoseXHub Cleanup Warning]:", errClean)
-    end
+    local okC, errC = pcall(genv.RoseXHub_Cleanup)
+    if not okC then warn("[RoseXHub Cleanup Warning]:", errC) end
 end
 
 local Connections = {}
@@ -19,43 +18,41 @@ local LoopIds = { SchedulerLoop = 0 }
 
 genv.RoseXHub_Cleanup = function()
     LoopIds.SchedulerLoop = LoopIds.SchedulerLoop + 1
+    local sched = genv.RoseXHub_Scheduler
+    if sched then sched.running = false end
     for _, conn in pairs(Connections) do
         if typeof(conn) == "RBXScriptConnection" then
-            local okC, errC = pcall(function() conn:Disconnect() end)
-            if not okC and errC then
-                warn("[RoseXHub Connection Disconnect Error]:", errC)
-            end
+            local ok, err = pcall(function() conn:Disconnect() end)
+            if not ok then warn("[RoseXHub Disconnect]:", err) end
         elseif typeof(conn) == "table" and typeof(conn.Disconnect) == "function" then
-            local okC, errC = pcall(conn.Disconnect)
-            if not okC and errC then
-                warn("[RoseXHub Table Disconnect Error]:", errC)
-            end
+            local ok, err = pcall(conn.Disconnect)
+            if not ok then warn("[RoseXHub Table Disconnect]:", err) end
         end
     end
     table.clear(Connections)
+    for _, name in ipairs({"RoseXHub_ESP"}) do
+        local sg = genv[name]
+        if sg and sg.Parent then pcall(function() sg:Destroy() end) end
+    end
 end
 
--- [2] TẢI RAYFIELD GEN2 UI
-local okRay, Rayfield = pcall(function()
-    assert(typeof(loadstring) == "function", "Executor không hỗ trợ loadstring")
-    return loadstring(game:HttpGet("https://sirius.menu/gen2"))()
+-- [2] TẢI SPACE HUB UI LIBRARY
+local okSH, SpaceHub = pcall(function()
+    assert(typeof(loadstring) == "function", "Executor thiếu loadstring")
+    return loadstring(game:HttpGet("https://raw.githubusercontent.com/hernapepellote2011-star/Official-space-hub/refs/heads/main/Space%20hub%20library.lua"))()
 end)
-
-if not okRay or not Rayfield then
-    warn("[RoseXHub] Không thể tải Rayfield Gen2 UI!", Rayfield)
-    if typeof(genv.RoseXHub_Cleanup) == "function" then
-        pcall(genv.RoseXHub_Cleanup)
-    end
+if not okSH or not SpaceHub then
+    warn("[RoseXHub] Không tải được Space Hub UI Library:", SpaceHub)
+    pcall(genv.RoseXHub_Cleanup)
     return
 end
 
 -- ═══════════════════════════════════════════════
--- 3. SERVICES & KHỞI TẠO
+-- 3. SERVICES
 -- ═══════════════════════════════════════════════
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local VirtualUser = game:GetService("VirtualUser")
-local HttpService = game:GetService("HttpService")
+local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TeleportService = game:GetService("TeleportService")
 local LocalPlayer = Players.LocalPlayer
@@ -65,13 +62,14 @@ local CommF_ = remotes and remotes:FindFirstChild("CommF_")
 local CommA_ = remotes and remotes:FindFirstChild("CommA_")
 
 if CommF_ and not CommF_:IsA("RemoteFunction") then
-    warn("[RoseXHub] CommF_ không phải RemoteFunction, bỏ qua.")
+    warn("[RoseXHub] CommF_ không phải RemoteFunction")
     CommF_ = nil
 end
 if CommA_ and not CommA_:IsA("RemoteEvent") then
-    warn("[RoseXHub] CommA_ không phải RemoteEvent, bỏ qua.")
+    warn("[RoseXHub] CommA_ không phải RemoteEvent")
     CommA_ = nil
 end
+if not CommF_ then warn("[RoseXHub] ⚠ CommF_ nil — combat/quest sẽ không hoạt động") end
 
 -- ═══════════════════════════════════════════════
 -- 4. SEA DETECTION
@@ -84,7 +82,7 @@ local SEA_MAP = {
 local currentSea = SEA_MAP[game.PlaceId] or "Sea1"
 
 -- ═══════════════════════════════════════════════
--- 5. HELPERS AN TOÀN
+-- 5. HELPERS
 -- ═══════════════════════════════════════════════
 local function getChar() return LocalPlayer.Character end
 local function getHum()
@@ -110,24 +108,31 @@ local function getLevel()
     return 0
 end
 
+local function getEnemiesFolder()
+    local f = workspace:FindFirstChild("Enemies")
+    if f then return f end
+    for _, child in ipairs(workspace:GetChildren()) do
+        if child:IsA("Folder") and string.find(child.Name, "Enem") then
+            return child
+        end
+    end
+    return nil
+end
+
 -- ═══════════════════════════════════════════════
--- 6. QUEST ENGINE (DYNAMIC)
+-- 6. QUEST ENGINE
 -- ═══════════════════════════════════════════════
 local QuestEngine = {}
-local Quests = nil
-local GuideModule = nil
+local Quests, GuideModule = nil, nil
 
-local okQ, errQ = pcall(function()
+pcall(function()
     local q = ReplicatedStorage:FindFirstChild("Quests")
     if q and q:IsA("ModuleScript") then Quests = require(q) end
 end)
-if not okQ and errQ then warn("[RoseXHub Quest Warning]:", errQ) end
-
-local okG, errG = pcall(function()
+pcall(function()
     local g = ReplicatedStorage:FindFirstChild("GuideModule")
     if g and g:IsA("ModuleScript") then GuideModule = require(g) end
 end)
-if not okG and errG then warn("[RoseXHub Guide Warning]:", errG) end
 
 function QuestEngine.getCurrentQuest()
     local lvl = getLevel()
@@ -145,9 +150,7 @@ function QuestEngine.getCurrentQuest()
             local mob, count = nil, 0
             for mobName, needed in pairs(best.data.Task) do
                 if typeof(mobName) == "string" and typeof(needed) == "number" then
-                    mob = mobName
-                    count = needed
-                    break
+                    mob = mobName; count = needed; break
                 end
             end
             if mob then
@@ -160,12 +163,12 @@ end
 
 function QuestEngine.getMobSpawnCFrame(mobName)
     if not mobName then return nil end
-    local cleanName = mobName:gsub("%s*%[Lv%.%s*%d+%]", ""):gsub("%s+", "")
+    local clean = mobName:gsub("%s*%[Lv%.%s*%d+%]", ""):gsub("%s+", "")
     local spawns = workspace:FindFirstChild("EnemySpawns")
     if spawns then
-        for _, spawn in ipairs(spawns:GetChildren()) do
-            if spawn.Name == cleanName or string.find(spawn.Name, cleanName, 1, true) then
-                return spawn.CFrame
+        for _, sp in ipairs(spawns:GetChildren()) do
+            if sp.Name == clean or string.find(sp.Name, clean, 1, true) then
+                return sp.CFrame
             end
         end
     end
@@ -175,9 +178,8 @@ end
 function QuestEngine.findLivingMob(mobName, maxDist)
     maxDist = maxDist or 600
     local p = pos()
-    local enemies = workspace:FindFirstChild("Enemies")
+    local enemies = getEnemiesFolder()
     if not enemies then return nil end
-
     local best, bestD = nil, maxDist
     for _, mob in ipairs(enemies:GetChildren()) do
         if mob:IsA("Model") then
@@ -197,7 +199,7 @@ end
 function QuestEngine.findNearestEnemy(maxDist)
     maxDist = maxDist or 300
     local p = pos()
-    local enemies = workspace:FindFirstChild("Enemies")
+    local enemies = getEnemiesFolder()
     if not enemies then return nil end
     local best, bestD = nil, maxDist
     for _, mob in ipairs(enemies:GetChildren()) do
@@ -221,7 +223,12 @@ function QuestEngine.getAllIslands()
         if locs then
             for _, loc in ipairs(locs:GetChildren()) do
                 if loc.Name ~= "Sea" then
-                    table.insert(list, { name = loc.Name, pos = loc.Position })
+                    local ok, px = pcall(function()
+                        return loc.Position or loc:GetPivot().Position
+                    end)
+                    if ok and px then
+                        table.insert(list, { name = loc.Name, pos = px })
+                    end
                 end
             end
         end
@@ -229,21 +236,90 @@ function QuestEngine.getAllIslands()
     return list
 end
 
+-- ═══════════════════════════════════════════════
+-- 7. CACHE FRUIT & CHEST
+-- ═══════════════════════════════════════════════
+local fruitCache = {}
+local lastFruitRefresh = 0
+
+local function refreshFruitCache()
+    table.clear(fruitCache)
+    local fruitsFolder = workspace:FindFirstChild("Fruits") or workspace:FindFirstChild("Fruit")
+    if fruitsFolder then
+        for _, child in ipairs(fruitsFolder:GetChildren()) do
+            if child:IsA("BasePart") and string.find(child.Name, "Fruit") then
+                table.insert(fruitCache, child)
+            end
+        end
+        return
+    end
+    for _, child in ipairs(workspace:GetChildren()) do
+        if child:IsA("BasePart") and string.find(child.Name, "Fruit") then
+            table.insert(fruitCache, child)
+        end
+    end
+end
+
 function QuestEngine.findNearestFruit(maxDist)
     maxDist = maxDist or 500
+    if tick() - lastFruitRefresh > 2 then
+        lastFruitRefresh = tick()
+        refreshFruitCache()
+    end
     local p = pos()
     local best, bestD = nil, maxDist
-    for _, d in ipairs(workspace:GetDescendants()) do
-        if d:IsA("BasePart") and string.find(d.Name, "Fruit") and not d:FindFirstAncestorOfClass("Tool") then
-            local dd = dist(d.Position, p)
-            if dd < bestD then bestD = dd; best = d end
+    for _, f in ipairs(fruitCache) do
+        if f and f.Parent then
+            local d = dist(f.Position, p)
+            if d < bestD then bestD = d; best = f end
+        end
+    end
+    return best
+end
+
+local chestCache = {}
+local lastChestRefresh = 0
+
+local function refreshChestCache()
+    table.clear(chestCache)
+    local chestFolder = workspace:FindFirstChild("Chests") or workspace:FindFirstChild("Chest")
+    if chestFolder then
+        for _, child in ipairs(chestFolder:GetChildren()) do
+            if child:IsA("Model") then
+                table.insert(chestCache, child)
+            end
+        end
+        return
+    end
+    for _, child in ipairs(workspace:GetChildren()) do
+        if child:IsA("Model") and string.find(string.lower(child.Name), "chest") then
+            table.insert(chestCache, child)
+        end
+    end
+end
+
+local function findNearestChest(maxDist)
+    maxDist = maxDist or 300
+    if tick() - lastChestRefresh > 3 then
+        lastChestRefresh = tick()
+        refreshChestCache()
+    end
+    local p = pos()
+    local best, bestD = nil, maxDist
+    for _, c in ipairs(chestCache) do
+        if c and c.Parent then
+            local ok, px = pcall(function() return c:GetPivot().Position end)
+            if ok and px then
+                local d = dist(px, p)
+                if d < bestD then bestD = d; best = c end
+            end
         end
     end
     return best
 end
 
 -- ═══════════════════════════════════════════════
--- 7. TWEEN MOVEMENT
+-- 8. TWEEN MOVEMENT
 -- ═══════════════════════════════════════════════
 local TWEEN_SPEED = 210
 local tweenConn, tweenTarget = nil, nil
@@ -258,6 +334,7 @@ end
 local function flyTo(targetPos)
     tweenTarget = targetPos
     if tweenConn then return end
+    local stateCooldown = 0
     tweenConn = RunService.Heartbeat:Connect(function(dt)
         local hrp, hum = getHRP(), getHum()
         if not hrp or not hum or hum.Health <= 0 then return end
@@ -265,6 +342,14 @@ local function flyTo(targetPos)
         if c then
             for _, p in ipairs(c:GetChildren()) do
                 if p:IsA("BasePart") then p.CanCollide = false end
+            end
+        end
+        stateCooldown = stateCooldown - dt
+        if stateCooldown <= 0 then
+            stateCooldown = 0.5
+            local curState = hum:GetState()
+            if curState ~= Enum.HumanoidStateType.Running then
+                pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
             end
         end
         local delta = tweenTarget - hrp.Position
@@ -281,9 +366,10 @@ end
 table.insert(Connections, { Disconnect = function() stopTween() end })
 
 -- ═══════════════════════════════════════════════
--- 8. SCHEDULER (EVENT-DRIVEN, KHÔNG WHILE-LOOP)
+-- 9. SCHEDULER
 -- ═══════════════════════════════════════════════
 local Scheduler = { features = {}, priorityOverrides = {}, active = nil, running = false }
+genv.RoseXHub_Scheduler = Scheduler
 
 function Scheduler.register(feature)
     assert(feature.id, "feature cần id")
@@ -325,15 +411,18 @@ function Scheduler.run()
     Scheduler.running = true
     local currentLoopId = LoopIds.SchedulerLoop
     local accum = 0
+    local busy = false
     local schedConn
     schedConn = RunService.Heartbeat:Connect(function(dt)
+        if busy then return end
         if not Scheduler.running or LoopIds.SchedulerLoop ~= currentLoopId then
             if schedConn then schedConn:Disconnect() end
             return
         end
-        accum += dt
+        accum = accum + (dt or 0.016)
         if accum < 0.1 then return end
         accum = 0
+        busy = true
 
         local best = nil
         for id, f in pairs(Scheduler.features) do
@@ -353,65 +442,75 @@ function Scheduler.run()
                 if Scheduler.active then
                     local old = Scheduler.features[Scheduler.active]
                     if old and old.onStop then
-                        local okS, errS = pcall(old.onStop, old)
-                        if not okS then warn("[RoseXHub Scheduler onStop Error]:", errS) end
+                        local ok, err = pcall(old.onStop, old)
+                        if not ok then warn("[onStop Error]:", err) end
                     end
                 end
                 Scheduler.active = best.id
                 if best.feature.onStart then
-                    local okSt, errSt = pcall(best.feature.onStart, best.feature)
-                    if not okSt then warn("[RoseXHub Scheduler onStart Error]:", errSt) end
+                    local ok, err = pcall(best.feature.onStart, best.feature)
+                    if not ok then warn("[onStart Error]:", err) end
                 end
             end
             if best.feature.update then
-                local okU, errU = pcall(best.feature.update, best.feature, 0.1)
-                if not okU then warn("[RoseXHub Scheduler update Error]:", errU) end
+                local ok, err = pcall(best.feature.update, best.feature, 0.1)
+                if not ok then warn("[update Error]:", err) end
             end
         else
             if Scheduler.active then
                 local old = Scheduler.features[Scheduler.active]
                 if old and old.onStop then
-                    local okS, errS = pcall(old.onStop, old)
-                    if not okS then warn("[RoseXHub Scheduler onStop Error]:", errS) end
+                    local ok, err = pcall(old.onStop, old)
+                    if not ok then warn("[onStop Error]:", err) end
                 end
                 Scheduler.active = nil
             end
         end
+
+        busy = false
     end)
     table.insert(Connections, schedConn)
 end
 
 -- ═══════════════════════════════════════════════
--- 9. COMBAT & ESP
+-- 10. COMBAT
 -- ═══════════════════════════════════════════════
 local function equipMelee()
-    local c, bp = getChar(), LocalPlayer:FindFirstChild("Backpack")
-    if not c or not bp then return false end
+    local c = getChar()
+    if not c then return false end
     local eq = c:FindFirstChildOfClass("Tool")
-    if eq and (eq.ToolTip == "Melee" or string.find(eq.Name, "Melee")) then return true end
-    local melee = bp:FindFirstChild("Melee")
-    if melee then
-        local hum = c:FindFirstChildOfClass("Humanoid")
-        if hum then
-            local okE, errE = pcall(function() hum:EquipTool(melee) end)
-            if not okE then warn("[RoseXHub Equip Error]:", errE) end
+    if eq and eq.ToolTip == "Melee" then return true end
+    local bp = LocalPlayer:FindFirstChild("Backpack")
+    if not bp then return false end
+    for _, tool in ipairs(bp:GetChildren()) do
+        if tool:IsA("Tool") and tool.ToolTip == "Melee" then
+            local hum = c:FindFirstChildOfClass("Humanoid")
+            if hum then
+                local ok = pcall(function() hum:EquipTool(tool) end)
+                if ok then return true end
+            end
         end
-        return true
     end
     return false
 end
 
 local function attackTarget(targetPart)
-    if not targetPart then return end
-    if CommA_ and CommA_:IsA("RemoteEvent") then
-        local ok1, err1 = pcall(function() CommA_:FireServer() end)
-        if not ok1 then warn("[RoseXHub CommA Error]:", err1) end
-    end
-    task.wait(0.03)
+    if not targetPart or not targetPart.Parent then return end
+    local c = getChar()
+    if not c then return end
+    local hum = c:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return end
+
     if CommF_ and CommF_:IsA("RemoteFunction") then
-        local ok2, err2 = pcall(function() CommF_:InvokeServer("RegisterHit", targetPart, {}) end)
-        if not ok2 then warn("[RoseXHub CommF Error]:", err2) end
+        local ok = pcall(function() CommF_:InvokeServer("RegisterHit", targetPart, {}) end)
+        if ok then return end
     end
+    if CommA_ and CommA_:IsA("RemoteEvent") then
+        pcall(function() CommA_:FireServer() end)
+        return
+    end
+    local tool = c:FindFirstChildOfClass("Tool")
+    if tool then pcall(function() tool:Activate() end) end
 end
 
 local function autoBuso()
@@ -419,28 +518,44 @@ local function autoBuso()
     if c and not c:FindFirstChild("HasBuso") then
         if CommF_ and CommF_:IsA("RemoteFunction") then
             local ok, err = pcall(function() CommF_:InvokeServer("Buso") end)
-            if not ok then warn("[RoseXHub Buso Error]:", err) end
+            if not ok then warn("[Buso Error]:", err) end
         end
     end
 end
 
+-- ═══════════════════════════════════════════════
+-- 11. ESP
+-- ═══════════════════════════════════════════════
+local espScreen = Instance.new("ScreenGui")
+espScreen.Name = "RoseXHub_ESP"
+espScreen.ResetOnSpawn = false
+espScreen.IgnoreGuiInset = true
+espScreen.DisplayOrder = 999
+espScreen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+genv.RoseXHub_ESP = espScreen
+
+do
+    local parent = (SpaceHub.CoreGui or SpaceHub.Gui) or LocalPlayer:FindFirstChild("PlayerGui")
+    if parent then
+        espScreen.Parent = parent
+    else
+        LocalPlayer:WaitForChild("PlayerGui", 5)
+        espScreen.Parent = LocalPlayer:FindFirstChild("PlayerGui")
+    end
+end
+
 local ESP = { player = false, enemy = false, fruit = false, cache = {} }
-local fruitCache = {}
-local lastFruitScan = 0
 
 local function clearESP()
     for _, g in pairs(ESP.cache) do
         if g and g.Parent then g:Destroy() end
     end
     table.clear(ESP.cache)
-    table.clear(fruitCache)
 end
 
 local function makeLabel(color, size)
-    local parent = Rayfield.CoreGui or LocalPlayer:FindFirstChild("PlayerGui")
-    if not parent then return nil end
     local g = Instance.new("TextLabel")
-    g.Parent = parent
+    g.Parent = espScreen
     g.BackgroundTransparency = 1
     g.TextColor3 = color
     g.TextSize = size or 14
@@ -464,7 +579,9 @@ local espConn = RunService.RenderStepped:Connect(function()
             if plr ~= LocalPlayer and plr.Character then
                 local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
                 if hrp then
-                    local ok, sp, on = pcall(function() return cam:WorldToViewportPoint(hrp.Position) end)
+                    local ok, sp, on = pcall(function()
+                        return cam:WorldToViewportPoint(hrp.Position)
+                    end)
                     if ok and on then
                         local key = "P_" .. plr.Name
                         local g = ESP.cache[key]
@@ -484,22 +601,27 @@ local espConn = RunService.RenderStepped:Connect(function()
     end
 
     if ESP.enemy then
-        local enemies = workspace:FindFirstChild("Enemies")
+        local enemies = getEnemiesFolder()
         if enemies then
             for _, mob in ipairs(enemies:GetChildren()) do
                 local hrp = mob:FindFirstChild("HumanoidRootPart")
                 local hum = mob:FindFirstChildOfClass("Humanoid")
                 if hrp and hum and hum.Health > 0 then
-                    local ok, sp, on = pcall(function() return cam:WorldToViewportPoint(hrp.Position) end)
+                    local ok, sp, on = pcall(function()
+                        return cam:WorldToViewportPoint(hrp.Position)
+                    end)
                     if ok and on then
-                        local key = "E_" .. mob:GetDebugId()
+                        local id
+                        pcall(function() id = mob:GetDebugId() end)
+                        local key = "E_" .. mob.Name .. "_" .. tostring(id or mob:GetFullName())
                         local g = ESP.cache[key]
                         if not g or not g.Parent then
                             g = makeLabel(Color3.fromRGB(255, 200, 50), 12)
                             ESP.cache[key] = g
                         end
                         if g then
-                            g.Text = string.format("%s [%d] HP:%d", mob.Name, math.floor(dist(hrp.Position, myPos)), hum.Health)
+                            g.Text = string.format("%s [%d] HP:%d",
+                                mob.Name, math.floor(dist(hrp.Position, myPos)), hum.Health)
                             g.Position = UDim2.new(0, sp.X, 0, sp.Y - 25)
                             g.Visible = true
                         end
@@ -510,20 +632,19 @@ local espConn = RunService.RenderStepped:Connect(function()
     end
 
     if ESP.fruit then
-        if tick() - lastFruitScan > 0.5 then
-            lastFruitScan = tick()
-            table.clear(fruitCache)
-            for _, d in ipairs(workspace:GetDescendants()) do
-                if d:IsA("BasePart") and string.find(d.Name, "Fruit") then
-                    table.insert(fruitCache, d)
-                end
-            end
+        if tick() - lastFruitRefresh > 2 then
+            lastFruitRefresh = tick()
+            refreshFruitCache()
         end
         for _, d in ipairs(fruitCache) do
             if d and d.Parent then
-                local ok, sp, on = pcall(function() return cam:WorldToViewportPoint(d.Position) end)
+                local ok, sp, on = pcall(function()
+                    return cam:WorldToViewportPoint(d.Position)
+                end)
                 if ok and on then
-                    local key = "F_" .. d:GetDebugId()
+                    local id
+                    pcall(function() id = d:GetDebugId() end)
+                    local key = "F_" .. d.Name .. "_" .. tostring(id or d:GetFullName())
                     local g = ESP.cache[key]
                     if not g or not g.Parent then
                         g = makeLabel(Color3.fromRGB(255, 220, 100), 12)
@@ -542,7 +663,7 @@ end)
 table.insert(Connections, espConn)
 
 -- ═══════════════════════════════════════════════
--- 10. FEATURES REGISTRATION
+-- 12. FEATURES REGISTRATION
 -- ═══════════════════════════════════════════════
 Scheduler.register({
     id = "AutoFruit", priority = 100, enabled = false, target = nil, lastScan = 0,
@@ -568,15 +689,7 @@ Scheduler.register({
     shouldRun = function(self)
         if tick() - self.lastScan > 1 then
             self.lastScan = tick()
-            self.target = nil
-            local p = pos()
-            for _, d in ipairs(workspace:GetDescendants()) do
-                if d:IsA("Model") and string.find(string.lower(d.Name), "chest") then
-                    if dist(d:GetPivot().Position, p) < 300 then
-                        self.target = d; break
-                    end
-                end
-            end
+            self.target = findNearestChest(300)
         end
         return self.target ~= nil and self.target.Parent ~= nil
     end,
@@ -585,8 +698,11 @@ Scheduler.register({
     update = function(self)
         local t = self.target
         if not t or not t.Parent then return end
-        if dist(t:GetPivot().Position, pos()) < 8 then stopTween()
-        else flyTo(t:GetPivot().Position + Vector3.new(0, 3, 0)) end
+        local ok, px = pcall(function() return t:GetPivot().Position end)
+        if ok and px then
+            if dist(px, pos()) < 8 then stopTween()
+            else flyTo(px + Vector3.new(0, 3, 0)) end
+        end
     end,
 })
 
@@ -619,10 +735,13 @@ Scheduler.register({
 Scheduler.register({
     id = "AutoQuest", priority = 45, enabled = false, quest = nil, lastCheck = 0, lastMobCheck = 0, currentMob = nil,
     shouldRun = function(self)
-        if not self.quest then
+        if not self.quest or tick() - self.lastCheck > 30 then
             if tick() - self.lastCheck > 3 then
                 self.lastCheck = tick()
-                self.quest = QuestEngine.getCurrentQuest()
+                local newQuest = QuestEngine.getCurrentQuest()
+                if newQuest and (not self.quest or newQuest.name ~= self.quest.name) then
+                    self.quest = newQuest
+                end
             end
         end
         return self.quest ~= nil
@@ -630,12 +749,14 @@ Scheduler.register({
     onStart = function(self)
         local q = self.quest
         if q then
-            print(string.format("[RoseXHub] ▶ AutoQuest: %s (Lv %d) → mob %s x%d", q.name, q.levelReq, q.mob, q.mobCount))
+            print(string.format("[RoseXHub] ▶ AutoQuest: %s (Lv %d) → mob %s x%d",
+                q.name, q.levelReq, q.mob, q.mobCount))
         end
     end,
     onStop = function(self)
         stopTween()
         self.currentMob = nil
+        self.quest = nil
     end,
     update = function(self)
         local q = self.quest
@@ -676,7 +797,7 @@ Scheduler.register({
         if tick() - self.lastAttack < 0.1 then return end
         self.lastAttack = tick()
         equipMelee()
-        local enemies = workspace:FindFirstChild("Enemies")
+        local enemies = getEnemiesFolder()
         if enemies then
             local p = pos()
             for _, mob in ipairs(enemies:GetChildren()) do
@@ -704,104 +825,361 @@ Scheduler.register({
 Scheduler.run()
 
 -- ═══════════════════════════════════════════════
--- 11. RAYFIELD GEN2 UI INTERFACE
+-- 13. ICON INJECTION (DÙNG ID 79782934897116)
 -- ═══════════════════════════════════════════════
-local window = Rayfield:CreateWindow({
-    name = "RoseXHub",
-    subtitle = "v3.2 | " .. currentSea,
-    sidebarLayout = true,
+local function injectRoseXIcon()
+    local spaceGui
+    local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
+    local coreGui = (pcall(function() return game:GetService("CoreGui") end)) and game:GetService("CoreGui") or nil
+
+    local function isSpaceGui(sg)
+        if not sg:IsA("ScreenGui") then return false end
+        if string.find(string.lower(sg.Name), "space") then return true end
+        for _, d in ipairs(sg:GetDescendants()) do
+            if d:IsA("TextLabel") and (d.Text == "RoseXHub" or string.find(d.Text, "Space Hub")) then
+                return true
+            end
+        end
+        return false
+    end
+
+    for _ = 1, 20 do
+        task.wait(0.25)
+        if playerGui then
+            for _, sg in ipairs(playerGui:GetChildren()) do
+                if isSpaceGui(sg) and sg.Name ~= "RoseXHub_ESP" then
+                    spaceGui = sg
+                    break
+                end
+            end
+        end
+        if not spaceGui and coreGui then
+            local ok, list = pcall(function() return coreGui:GetChildren() end)
+            if ok then
+                for _, sg in ipairs(list) do
+                    if isSpaceGui(sg) and sg.Name ~= "RoseXHub_ESP" then
+                        spaceGui = sg
+                        break
+                    end
+                end
+            end
+        end
+        if spaceGui then break end
+    end
+
+    if not spaceGui then return end
+
+    -- Gắn icon vào các ImageLabel/ImageButton header/logo
+    for _, d in ipairs(spaceGui:GetDescendants()) do
+        if d:IsA("ImageLabel") or d:IsA("ImageButton") then
+            local n = string.lower(d.Name)
+            if string.find(n, "logo") or string.find(n, "icon") or string.find(n, "image") then
+                d.Image = ICON_ASSET_ID
+                d.ImageTransparency = 0
+            end
+        end
+    end
+
+    -- Gắn icon vào nút nổi Mobile
+    for _, d in ipairs(spaceGui:GetDescendants()) do
+        if d:IsA("ImageButton") or d:IsA("TextButton") then
+            local n = string.lower(d.Name)
+            local isMobile = string.find(n, "mobile") or string.find(n, "float")
+                or string.find(n, "toggle") or string.find(n, "open")
+            if isMobile then
+                if d:IsA("ImageButton") then
+                    d.Image = ICON_ASSET_ID
+                    d.ImageTransparency = 0
+                elseif d:IsA("TextButton") then
+                    d.Text = ""
+                    d.BackgroundTransparency = 1
+                    local img = d:FindFirstChildOfClass("ImageLabel")
+                    if not img then
+                        img = Instance.new("ImageLabel")
+                        img.Name = "RoseX_FloatingIcon"
+                        img.Size = UDim2.fromScale(1, 1)
+                        img.BackgroundTransparency = 1
+                        img.Image = ICON_ASSET_ID
+                        img.ScaleType = Enum.ScaleType.Fit
+                        img.Parent = d
+                    else
+                        img.Image = ICON_ASSET_ID
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- ═══════════════════════════════════════════════
+-- 14. SPACE HUB UI
+-- ═══════════════════════════════════════════════
+local Window = SpaceHub:CreateWindow({
+    Name = "RoseXHub",
+    Icon = ICON_ASSET_ID,
+    Theme = "Space",
+    Width = 600,
+    Height = 420,
+    ToggleKey = Enum.KeyCode.RightShift,
+    MobileButton = true,
+    LoadingScreen = true,
+    LoadingDuration = 2,
+    ConfigurationSaving = {
+        Enabled = true,
+        FolderName = "RoseXHub",
+        FileName = "config",
+    },
+    Discord = { Enabled = false },
+    KeySystem = false,
 })
 
-local tabScheduler = window:CreateTab({ name = "Scheduler", icon = 93364949241311 })
-local tabFarm      = window:CreateTab({ name = "Farm",      icon = 93364949241311 })
-local tabTeleport  = window:CreateTab({ name = "Teleport",  icon = 93364949241311 })
-local tabPlayer    = window:CreateTab({ name = "Player",    icon = 93364949241311 })
-local tabCombat    = window:CreateTab({ name = "Combat",    icon = 93364949241311 })
-local tabFruit     = window:CreateTab({ name = "Fruit",     icon = 93364949241311 })
-local tabConfig    = window:CreateTab({ name = "Config",    icon = 93364949241311 })
+task.spawn(injectRoseXIcon)
+
+local tabScheduler = Window:CreateTab("Scheduler", 93364949241311)
+local tabFarm      = Window:CreateTab("Farm",     93364949241311)
+local tabTeleport  = Window:CreateTab("Teleport", 93364949241311)
+local tabPlayer    = Window:CreateTab("Player",   93364949241311)
+local tabCombat    = Window:CreateTab("Combat",   93364949241311)
+local tabFruit     = Window:CreateTab("Fruit",    93364949241311)
+local tabDebug     = Window:CreateTab("Debug",    93364949241311)
+local tabConfig    = Window:CreateTab("Config",   93364949241311)
 
 -- Scheduler Tab
-tabScheduler:CreateToggle({ name = "Auto Nhặt Trái (100)", callback = function(v) Scheduler.setEnabled("AutoFruit", v) end })
-tabScheduler:CreateToggle({ name = "Auto Mở Chest (90)", callback = function(v) Scheduler.setEnabled("AutoChest", v) end })
-tabScheduler:CreateToggle({ name = "Kill Aura (60)", callback = function(v) Scheduler.setEnabled("KillAura", v) end })
-tabScheduler:CreateToggle({ name = "Auto Farm Level (50)", callback = function(v) Scheduler.setEnabled("AutoFarm", v) end })
-tabScheduler:CreateToggle({ name = "Auto Quest (45)", callback = function(v) Scheduler.setEnabled("AutoQuest", v) end })
-tabScheduler:CreateToggle({ name = "Auto Buso (30)", callback = function(v) Scheduler.setEnabled("AutoBuso", v) end })
+tabScheduler:CreateToggle({
+    Name = "Auto Nhặt Trái (100)", Flag = "AutoFruit",
+    CurrentValue = false,
+    Callback = function(v) Scheduler.setEnabled("AutoFruit", v) end,
+})
+tabScheduler:CreateToggle({
+    Name = "Auto Mở Chest (90)", Flag = "AutoChest",
+    CurrentValue = false,
+    Callback = function(v) Scheduler.setEnabled("AutoChest", v) end,
+})
+tabScheduler:CreateToggle({
+    Name = "Kill Aura (60)", Flag = "KillAura",
+    CurrentValue = false,
+    Callback = function(v) Scheduler.setEnabled("KillAura", v) end,
+})
+tabScheduler:CreateToggle({
+    Name = "Auto Farm Level (50)", Flag = "AutoFarm",
+    CurrentValue = false,
+    Callback = function(v) Scheduler.setEnabled("AutoFarm", v) end,
+})
+tabScheduler:CreateToggle({
+    Name = "Auto Quest (45)", Flag = "AutoQuest",
+    CurrentValue = false,
+    Callback = function(v) Scheduler.setEnabled("AutoQuest", v) end,
+})
+tabScheduler:CreateToggle({
+    Name = "Auto Buso (30)", Flag = "AutoBuso",
+    CurrentValue = false,
+    Callback = function(v) Scheduler.setEnabled("AutoBuso", v) end,
+})
 
 -- Farm Tab
-tabFarm:CreateToggle({ name = "Auto Farm Level", callback = function(v) Scheduler.setEnabled("AutoFarm", v) end })
-tabFarm:CreateToggle({ name = "Auto Quest (dynamic)", callback = function(v) Scheduler.setEnabled("AutoQuest", v) end })
-tabFarm:CreateToggle({ name = "Auto Mở Chest", callback = function(v) Scheduler.setEnabled("AutoChest", v) end })
-tabFarm:CreateButton({ name = "In Level Hiện Tại", callback = function() print("[RoseXHub] Level: " .. getLevel()) end })
+tabFarm:CreateToggle({
+    Name = "Auto Farm Level", Flag = "Farm_AutoFarm",
+    CurrentValue = false,
+    Callback = function(v) Scheduler.setEnabled("AutoFarm", v) end,
+})
+tabFarm:CreateToggle({
+    Name = "Auto Quest (dynamic)", Flag = "Farm_AutoQuest",
+    CurrentValue = false,
+    Callback = function(v) Scheduler.setEnabled("AutoQuest", v) end,
+})
+tabFarm:CreateToggle({
+    Name = "Auto Mở Chest", Flag = "Farm_AutoChest",
+    CurrentValue = false,
+    Callback = function(v) Scheduler.setEnabled("AutoChest", v) end,
+})
+tabFarm:CreateButton({
+    Name = "In Level Hiện Tại",
+    Callback = function() print("[RoseXHub] Level: " .. getLevel()) end,
+})
 
 -- Teleport Tab
 local islands = QuestEngine.getAllIslands()
 for _, island in ipairs(islands) do
-    tabTeleport:CreateButton({ name = "Đảo: " .. island.name, callback = function() flyTo(island.pos + Vector3.new(0, 30, 0)) end })
+    tabTeleport:CreateButton({
+        Name = "Đảo: " .. island.name,
+        Callback = function() flyTo(island.pos + Vector3.new(0, 30, 0)) end,
+    })
 end
 
 local savedWp = nil
-tabTeleport:CreateButton({ name = "Lưu Vị Trí Hiện Tại", callback = function() savedWp = pos() print("[RoseXHub] Đã lưu waypoint!") end })
-tabTeleport:CreateButton({ name = "Tele Đến Waypoint", callback = function() if savedWp then flyTo(savedWp + Vector3.new(0, 5, 0)) end end })
+tabTeleport:CreateButton({
+    Name = "Lưu Vị Trí Hiện Tại",
+    Callback = function()
+        savedWp = pos()
+        print("[RoseXHub] Đã lưu waypoint!")
+    end,
+})
+tabTeleport:CreateButton({
+    Name = "Tele Đến Waypoint",
+    Callback = function()
+        if savedWp then flyTo(savedWp + Vector3.new(0, 5, 0)) end
+    end,
+})
 
 -- Player Tab
-tabPlayer:CreateSlider({ name = "WalkSpeed", Range = {16, 350}, Increment = 1, CurrentValue = 16, Flag = "WS", Callback = function(v)
-    local hum = getHum()
-    if hum then hum.WalkSpeed = v end
-end })
-tabPlayer:CreateSlider({ name = "JumpPower", Range = {50, 400}, Increment = 1, CurrentValue = 50, Flag = "JP", Callback = function(v)
-    local hum = getHum()
-    if hum then hum.JumpPower = v end
-end })
+tabPlayer:CreateSlider({
+    Name = "WalkSpeed", Range = {16, 350}, Increment = 1, CurrentValue = 16,
+    Flag = "WS", Suffix = "studs/s",
+    Callback = function(v)
+        local hum = getHum()
+        if hum then hum.WalkSpeed = v end
+    end,
+})
+tabPlayer:CreateSlider({
+    Name = "JumpPower", Range = {50, 400}, Increment = 1, CurrentValue = 50,
+    Flag = "JP", Suffix = "power",
+    Callback = function(v)
+        local hum = getHum()
+        if hum then hum.JumpPower = v end
+    end,
+})
 
 local noclipConn = nil
 local noclipLoopId = 0
-tabPlayer:CreateToggle({ name = "Noclip (Đi xuyên tường)", callback = function(s)
-    noclipLoopId = noclipLoopId + 1
-    local myLoopId = noclipLoopId
-    if noclipConn then
-        noclipConn:Disconnect()
-        noclipConn = nil
-    end
-    if s then
-        noclipConn = RunService.Stepped:Connect(function()
-            if noclipLoopId ~= myLoopId then
-                if noclipConn then noclipConn:Disconnect() noclipConn = nil end
-                return
-            end
-            local c = getChar()
-            if c then
-                local okNC, errNC = pcall(function()
-                    for _, part in ipairs(c:GetDescendants()) do
-                        if part:IsA("BasePart") then part.CanCollide = false end
-                    end
-                end)
-                if not okNC and errNC then warn("[RoseXHub Noclip Error]:", errNC) end
-            end
-        end)
-        table.insert(Connections, noclipConn)
-    end
-end })
+tabPlayer:CreateToggle({
+    Name = "Noclip (Đi xuyên tường)", Flag = "Noclip",
+    CurrentValue = false,
+    Callback = function(s)
+        noclipLoopId = noclipLoopId + 1
+        local myLoopId = noclipLoopId
+        if noclipConn then
+            noclipConn:Disconnect()
+            noclipConn = nil
+        end
+        if s then
+            noclipConn = RunService.Stepped:Connect(function()
+                if noclipLoopId ~= myLoopId then
+                    if noclipConn then noclipConn:Disconnect() noclipConn = nil end
+                    return
+                end
+                local c = getChar()
+                if c then
+                    local ok, err = pcall(function()
+                        for _, part in ipairs(c:GetDescendants()) do
+                            if part:IsA("BasePart") then part.CanCollide = false end
+                        end
+                    end)
+                    if not ok then warn("[Noclip Error]:", err) end
+                end
+            end)
+            table.insert(Connections, noclipConn)
+        end
+    end,
+})
 
 -- Combat Tab
-tabCombat:CreateToggle({ name = "Kill Aura", callback = function(v) Scheduler.setEnabled("KillAura", v) end })
-tabCombat:CreateToggle({ name = "Auto Buso", callback = function(v) Scheduler.setEnabled("AutoBuso", v) end })
+tabCombat:CreateToggle({
+    Name = "Kill Aura", Flag = "Combat_KillAura",
+    CurrentValue = false,
+    Callback = function(v) Scheduler.setEnabled("KillAura", v) end,
+})
+tabCombat:CreateToggle({
+    Name = "Auto Buso", Flag = "Combat_AutoBuso",
+    CurrentValue = false,
+    Callback = function(v) Scheduler.setEnabled("AutoBuso", v) end,
+})
+tabCombat:CreateButton({
+    Name = "Test Equip Melee",
+    Callback = function()
+        local ok = equipMelee()
+        print("[RoseXHub] equipMelee:", ok)
+    end,
+})
+tabCombat:CreateButton({
+    Name = "Test Attack Mob Gần Nhất",
+    Callback = function()
+        local e = QuestEngine.findNearestEnemy(50)
+        if e then
+            local hrp = e:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                equipMelee()
+                attackTarget(hrp)
+                print("[RoseXHub] Đã attack:", e.Name)
+                return
+            end
+        end
+        print("[RoseXHub] Không có mob gần")
+    end,
+})
 
 -- Fruit Tab
-tabFruit:CreateToggle({ name = "Auto Nhặt Trái", callback = function(v) Scheduler.setEnabled("AutoFruit", v) end })
-tabFruit:CreateToggle({ name = "ESP Trái Ác Quỷ", callback = function(v) ESP.fruit = v end })
+tabFruit:CreateToggle({
+    Name = "Auto Nhặt Trái", Flag = "Fruit_AutoFruit",
+    CurrentValue = false,
+    Callback = function(v) Scheduler.setEnabled("AutoFruit", v) end,
+})
+tabFruit:CreateToggle({
+    Name = "ESP Trái Ác Quỷ", Flag = "Fruit_ESP",
+    CurrentValue = false,
+    Callback = function(v) ESP.fruit = v end,
+})
+
+-- Debug Tab
+tabDebug:CreateToggle({
+    Name = "ESP Player", Flag = "Debug_ESPPlayer",
+    CurrentValue = false,
+    Callback = function(v) ESP.player = v end,
+})
+tabDebug:CreateToggle({
+    Name = "ESP Enemy", Flag = "Debug_ESPEnemy",
+    CurrentValue = false,
+    Callback = function(v) ESP.enemy = v end,
+})
+tabDebug:CreateButton({
+    Name = "Print thông tin",
+    Callback = function()
+        print("[RoseXHub] === DEBUG INFO ===")
+        print("Sea:", currentSea, "| Level:", getLevel())
+        print("CommF_:", CommF_ ~= nil, "| CommA_:", CommA_ ~= nil)
+        print("Quests module:", Quests ~= nil, "| GuideModule:", GuideModule ~= nil)
+        print("Enemies folder:", getEnemiesFolder() ~= nil)
+        print("Fruit cache:", #fruitCache, "| Chest cache:", #chestCache)
+        print("Character:", getChar() ~= nil, "| Humanoid:", getHum() ~= nil)
+        print("Scheduler active:", Scheduler.getActive())
+        print("Position:", pos())
+    end,
+})
+tabDebug:CreateButton({
+    Name = "Force refresh cache",
+    Callback = function()
+        lastFruitRefresh = 0
+        lastChestRefresh = 0
+        refreshFruitCache()
+        refreshChestCache()
+        print("[RoseXHub] Đã refresh cache | Fruit:", #fruitCache, "| Chest:", #chestCache)
+    end,
+})
+tabDebug:CreateButton({
+    Name = "Test Buso",
+    Callback = function()
+        autoBuso()
+        print("[RoseXHub] Đã gọi Buso")
+    end,
+})
 
 -- Config Tab
-tabConfig:CreateButton({ name = "Rejoin Server", callback = function()
-    local okR, errR = pcall(function() TeleportService:Teleport(game.PlaceId, LocalPlayer) end)
-    if not okR then warn("[RoseXHub Rejoin Error]:", errR) end
-end })
-tabConfig:CreateButton({ name = "Xóa UI & Thoát Script", callback = function()
-    local ok1, err1 = pcall(genv.RoseXHub_Cleanup)
-    if not ok1 then warn("[RoseXHub Cleanup Error]:", err1) end
-    local ok2, err2 = pcall(function() Rayfield:Destroy() end)
-    if not ok2 then warn("[RoseXHub Destroy Error]:", err2) end
-    print("[RoseXHub] Đã gỡ bỏ script thành công.")
-end })
+tabConfig:CreateButton({
+    Name = "Rejoin Server",
+    Callback = function()
+        local ok, err = pcall(function() TeleportService:Teleport(game.PlaceId, LocalPlayer) end)
+        if not ok then warn("[Rejoin Error]:", err) end
+    end,
+})
+tabConfig:CreateButton({
+    Name = "Xóa UI & Thoát",
+    Callback = function()
+        local ok1, err1 = pcall(genv.RoseXHub_Cleanup)
+        if not ok1 then warn("[Cleanup Error]:", err1) end
+        local ok2, err2 = pcall(function() SpaceHub:Destroy() end)
+        if not ok2 then warn("[Destroy Error]:", err2) end
+        print("[RoseXHub] Đã thoát.")
+    end,
+})
 
-print("[RoseXHub v3.2] Successfully loaded and fully initialized with Rayfield Gen2!")
+print("[RoseXHub v3.4.2] Loaded | Icon: " .. ICON_ASSET_ID .. " | Sea:", currentSea, "| Lv:", getLevel())
+print("[RoseXHub] CommF_:", CommF_ ~= nil, "| Quests:", Quests ~= nil, "| Enemies:", getEnemiesFolder() ~= nil)
