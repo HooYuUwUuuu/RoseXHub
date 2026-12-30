@@ -7,7 +7,7 @@
     Chỉ dùng học tập / private server.
 ]]
 
-local LUMINOSITY_URL = "https://raw.githubusercontent.com/YOU/REPO/main/Luminosity.lua"
+local LUMINOSITY_URL = "https://raw.githubusercontent.com/HooYuUwUuuu/RoseXHub/refs/heads/main/Rosexhubuiframewok.lua"
 local Luminosity = loadstring(game:HttpGet(LUMINOSITY_URL))()
 Luminosity.Settings.Debug = true
 Luminosity.LoadingScreen()
