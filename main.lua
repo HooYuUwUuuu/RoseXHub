@@ -374,6 +374,7 @@ do
     local TweenService = RoseXHub.GetService("TweenService")
     local UserInputService = RoseXHub.GetService("UserInputService")
     local Players = RoseXHub.GetService("Players")
+    local Lighting = RoseXHub.GetService("Lighting")
     local LocalPlayer = RoseXHub.Player
 
     local Theme = {
@@ -391,8 +392,8 @@ do
         Danger = Color3.fromRGB(239, 68, 68),
     }
 
-    local ICON_URL = "https://github.com/HooYuUwUuuu/RoseXHub/blob/main/file_00000000e13c9211a6cb7293756336ac.png"
-    local ICON_FILE = RoseXHub.Folder .. "/rosexhub.jpg"
+    local ICON_URL = "https://raw.githubusercontent.com/HooYuUwUuuu/RoseXHub/main/file_00000000e13c9211a6cb7293756336ac.png"
+    local ICON_FILE = RoseXHub.Folder .. "/rosexhub.png"
     local cachedIconAsset = nil
     local function resolveHubIconAsync(cb)
         if cachedIconAsset then
@@ -444,6 +445,54 @@ do
         local tw = TweenService:Create(obj, TweenInfo.new(duration or 0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), props)
         tw:Play()
         return tw
+    end
+
+    local activeTap
+    RoseXHub.TrackConnection(UserInputService.InputChanged:Connect(function(input)
+        if not activeTap then return end
+        local isMatchingInput = input == activeTap.Input
+            or (activeTap.Input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement)
+            or (activeTap.Input.UserInputType == Enum.UserInputType.Touch and input.UserInputType == Enum.UserInputType.Touch)
+        if isMatchingInput and (input.Position - activeTap.StartPosition).Magnitude > 9 then
+            activeTap.Moved = true
+        end
+    end))
+    RoseXHub.TrackConnection(UserInputService.InputEnded:Connect(function(input)
+        if not activeTap then return end
+        local isMatchingInput = input == activeTap.Input
+            or (activeTap.Input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseButton1)
+            or (activeTap.Input.UserInputType == Enum.UserInputType.Touch and input.UserInputType == Enum.UserInputType.Touch)
+        if not isMatchingInput then return end
+
+        local button = activeTap.Button
+        local position = input.Position
+        local topLeft = button.AbsolutePosition
+        local bottomRight = topLeft + button.AbsoluteSize
+        local inside = position.X >= topLeft.X and position.X <= bottomRight.X
+            and position.Y >= topLeft.Y and position.Y <= bottomRight.Y
+        if not activeTap.Moved and inside and button.Visible then
+            activeTap.Callback()
+        end
+        activeTap = nil
+    end))
+
+    local function bindTap(button, callback)
+        button.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                activeTap = {
+                    Button = button,
+                    Callback = callback,
+                    Input = input,
+                    StartPosition = input.Position,
+                    Moved = false,
+                }
+            end
+        end)
+        button.Activated:Connect(function(input)
+            if input and input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+                callback()
+            end
+        end)
     end
 
     local function bindAutoCanvas(scroll, layout, extraPad)
@@ -672,12 +721,26 @@ do
             Position = UDim2.new(0.5, 0, 0.5, 0),
             Size = UDim2.new(0, 820, 0, 540),
             BackgroundColor3 = Theme.Bg,
+            BackgroundTransparency = 0.08,
             BorderSizePixel = 0,
             ClipsDescendants = true,
             Active = true,
         }, screen)
         create("UICorner", { CornerRadius = UDim.new(0, 12) }, root)
         create("UIStroke", { Color = Theme.Border, Thickness = 1.2 }, root)
+
+        local oldBlur = Lighting:FindFirstChild("RoseXHubBackgroundBlur")
+        if oldBlur then oldBlur:Destroy() end
+        local backgroundBlur = create("BlurEffect", {
+            Name = "RoseXHubBackgroundBlur",
+            Size = 16,
+            Enabled = true,
+        }, Lighting)
+        RoseXHub.TrackConnection(screen.Destroying:Connect(function()
+            if backgroundBlur and backgroundBlur.Parent then
+                backgroundBlur:Destroy()
+            end
+        end))
 
         local uiScale = create("UIScale", { Scale = 1 }, root)
         local function updateScale()
@@ -694,6 +757,7 @@ do
         local header = create("Frame", {
             Size = UDim2.new(1, 0, 0, 48),
             BackgroundColor3 = Theme.Sidebar,
+            BackgroundTransparency = 0.12,
             BorderSizePixel = 0,
         }, root)
         create("Frame", {
@@ -789,6 +853,7 @@ do
             Position = UDim2.new(0, 0, 0, 48),
             Size = UDim2.new(0, 190, 1, -48),
             BackgroundColor3 = Theme.Sidebar,
+            BackgroundTransparency = 0.12,
             BorderSizePixel = 0,
         }, root)
         create("Frame", {
@@ -878,14 +943,15 @@ do
         local function setOpen(state)
             uiOpen = state
             screen.Enabled = state
+            tweenObj(backgroundBlur, 0.2, { Size = state and 16 or 0 })
         end
-        floatBtn.Activated:Connect(function()
+        bindTap(floatBtn, function()
             setOpen(not uiOpen)
         end)
-        hideBtn.Activated:Connect(function()
+        bindTap(hideBtn, function()
             setOpen(false)
         end)
-        minBtn.Activated:Connect(function()
+        bindTap(minBtn, function()
             minimized = not minimized
             sidebar.Visible = not minimized
             contentArea.Visible = not minimized
@@ -984,7 +1050,7 @@ do
                 activePage = pageRec
             end
 
-            tabBtn.Activated:Connect(activate)
+            bindTap(tabBtn, activate)
             if not activePage then
                 activate()
             end
@@ -1098,7 +1164,7 @@ do
 
                     btn.MouseEnter:Connect(function() tweenObj(btn, 0.12, { BackgroundColor3 = Theme.CardHover }) end)
                     btn.MouseLeave:Connect(function() tweenObj(btn, 0.12, { BackgroundColor3 = Theme.Control }) end)
-                    btn.Activated:Connect(function()
+                    bindTap(btn, function()
                         if type(cb) == "function" then
                             task.spawn(cb)
                         end
@@ -1180,7 +1246,7 @@ do
                     }
                     UI.Options[tostring(tCfg.Title)] = handle
 
-                    row.Activated:Connect(function()
+                    bindTap(row, function()
                         setVisual(not state)
                         if type(cb) == "function" then
                             task.spawn(cb, state)
@@ -1567,7 +1633,7 @@ do
                                         LayoutOrder = count,
                                     }, itemsHolder)
                                     create("UICorner", { CornerRadius = UDim.new(0, 5) }, itemBtn)
-                                    itemBtn.Activated:Connect(function()
+                                    bindTap(itemBtn, function()
                                         listRef[k] = not (listRef[k] == true)
                                         local nowSel = listRef[k] == true
                                         itemBtn.Text = (nowSel and "  [✓] " or "  [ ] ") .. k
@@ -1604,7 +1670,7 @@ do
                                         LayoutOrder = count,
                                     }, itemsHolder)
                                     create("UICorner", { CornerRadius = UDim.new(0, 5) }, itemBtn)
-                                    itemBtn.Activated:Connect(function()
+                                    bindTap(itemBtn, function()
                                         selectedSingle = v
                                         updateSummary()
                                         open = false
@@ -1627,7 +1693,7 @@ do
                         end)
                     end
 
-                    headerBtn.Activated:Connect(function()
+                    bindTap(headerBtn, function()
                         open = not open
                         dropPanel.Visible = open
                         arrow.Text = open and "▴" or "▾"
@@ -1810,6 +1876,16 @@ do
             end
         end
         return false
+    end
+
+    function World.GetItemCount(itemName)
+        local count = 0
+        for _, entry in ipairs(World.GetInventoryList()) do
+            if entry.Name == itemName then
+                count = count + (tonumber(entry.Count) or 0)
+            end
+        end
+        return count
     end
 
     function World.GetLevel()
@@ -2431,9 +2507,8 @@ do
     }
 
     local activeFeatureKeys = {
-        "Start Farm", "Auto Present Event", "Auto Celestial Soldier", "Auto Rip Commander",
-        "Auto Event Halloween", "Auto Farm Pumpkins", "Auto Farm Jack o' Lantern & Pumpkin Snowman",
-        "Auto Halloween Bosses", "Auto Summon Great Pumpkin", "Auto Collect Candy Spill",
+        "Start Farm", "Auto Present Event", "Auto Deliver Christmas Gifts",
+        "Auto Collect Christmas Gift Boxes", "Auto Krampus Event", "Auto Celestial Soldier", "Auto Rip Commander",
         "Auto Attack Dungeon", "Auto Fishing", "Auto Secret Quest", "Teleport To Fruit",
         "Auto Factory", "Auto Pirate Raid", "Auto Elite Hunter", "Auto Touch Pad Haki",
         "Auto Summon Rip Indra", "Attack Rip Indra", "Attack Soul Reaper", "Attack Dough King",
@@ -4214,11 +4289,6 @@ do
     end
 
     function Farm.RunTick()
-        -- Pause level farm during Halloween override if configured
-        if Settings["Auto Event Halloween"] and workspace:GetAttribute("HalloweenEventActive") == true then
-            return
-        end
-
         -- Priority 1: Material Farming
         if Settings["Farm Material"] and Settings["Select Material"] then
             local mat = Settings["Select Material"]
@@ -6092,6 +6162,7 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
     local Settings = RoseXHub.Settings
     local LocalPlayer = RoseXHub.Player
     local ReplicatedStorage = RoseXHub.GetService("ReplicatedStorage")
+    local CollectionService = RoseXHub.GetService("CollectionService")
     local Players = RoseXHub.GetService("Players")
     local Lighting = RoseXHub.GetService("Lighting")
     local TeleportService = RoseXHub.GetService("TeleportService")
@@ -6285,12 +6356,12 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
     end)
 
     --==========================================================================
-    -- Page 10: Sea Events, Mirage, Race V4 & Islands
+    -- Page 10: Sea Events
     --==========================================================================
-    Loader.SetProgress(88, "Loading Sea Events & Race V4")
-    local PageSeaRace = Main.CreatePage({ Page_Name = "Sea & Race", Page_Title = "Sea Events & Race V4" })
+    Loader.SetProgress(88, "Loading Sea Events")
+    local PageSea = Main.CreatePage({ Page_Name = "Sea Events", Page_Title = "Sea Events & Leviathan" })
 
-    local SecSea = PageSeaRace.CreateSection("Sea Events & Leviathan")
+    local SecSea = PageSea.CreateSection("Sea Events & Leviathan")
     SecSea.CreateToggle({ Title = "Auto Sea Event", Default = Config.Get("Auto Sea Event", false) }, function(on) Config.Save("Auto Sea Event", on) end)
     SecSea.CreateToggle({ Title = "Auto Shipwright", Default = Config.Get("Auto Shipwright", false) }, function(on) Config.Save("Auto Shipwright", on) end)
     SecSea.CreateToggle({ Title = "Auto Fishing", Default = Config.Get("Auto Fishing", false) }, function(on) Config.Save("Auto Fishing", on) end)
@@ -6299,7 +6370,10 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
     SecSea.CreateToggle({ Title = "Auto Attack Leviathan", Default = Config.Get("Auto Attack Leviathan", false) }, function(on) Config.Save("Auto Attack Leviathan", on) end)
     SecSea.CreateToggle({ Title = "Auto Fire Shoot Heart Leviathan", Default = Config.Get("Auto Fire Shoot Heart Leviathan", false) }, function(on) Config.Save("Auto Fire Shoot Heart Leviathan", on) end)
 
-    local SecMirageV4 = PageSeaRace.CreateSection("Mirage & Race V4")
+    -- Page 11: Race V4
+    Loader.SetProgress(89, "Loading Race V4")
+    local PageRace = Main.CreatePage({ Page_Name = "Race V4", Page_Title = "Mirage & Race V4" })
+    local SecMirageV4 = PageRace.CreateSection("Mirage & Race V4")
     SecMirageV4.CreateToggle({ Title = "Auto Find Mirage", Default = Config.Get("Auto Find Mirage", false) }, function(on) Config.Save("Auto Find Mirage", on) end)
     SecMirageV4.CreateToggle({ Title = "Auto Pull Lever", Default = Config.Get("Auto Pull Lever", false) }, function(on) Config.Save("Auto Pull Lever", on) end)
     SecMirageV4.CreateToggle({ Title = "Teleport Acient Clock", Default = Config.Get("Teleport Acient Clock", false) }, function(on) Config.Save("Teleport Acient Clock", on) end)
@@ -6307,17 +6381,21 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
     SecMirageV4.CreateToggle({ Title = "Auto Trial", Default = Config.Get("Auto Trial", false) }, function(on) Config.Save("Auto Trial", on) end)
     SecMirageV4.CreateToggle({ Title = "Auto Finish Train Quest", Default = Config.Get("Auto Finish Train Quest", false) }, function(on) Config.Save("Auto Finish Train Quest", on) end)
 
-    local SecDracoKitsune = PageSeaRace.CreateSection("Draco V4 & Kitsune Island")
-    SecDracoKitsune.CreateToggle({ Title = "Auto Upgrade Race V2-V3 Draco", Default = Config.Get("Auto Upgrade Race V2-V3 Draco", false) }, function(on) Config.Save("Auto Upgrade Race V2-V3 Draco", on) end)
-    SecDracoKitsune.CreateToggle({ Title = "Auto Trial Draco", Default = Config.Get("Auto Trial Draco", false) }, function(on) Config.Save("Auto Trial Draco", on) end)
-    SecDracoKitsune.CreateToggle({ Title = "Auto Finish Train Draco Quest", Default = Config.Get("Auto Finish Train Draco Quest", false) }, function(on) Config.Save("Auto Finish Train Draco Quest", on) end)
-    SecDracoKitsune.CreateToggle({ Title = "Fully Trial Draco", Default = Config.Get("Fully Trial Draco", false) }, function(on) Config.Save("Fully Trial Draco", on) end)
-    SecDracoKitsune.CreateToggle({ Title = "Auto Spawn Kitsune Island", Default = Config.Get("Auto Spawn Kitsune Island", false) }, function(on) Config.Save("Auto Spawn Kitsune Island", on) end)
-    SecDracoKitsune.CreateToggle({ Title = "Teleport To Kitsune Island", Default = Config.Get("Teleport To Kitsune Island", false) }, function(on) Config.Save("Teleport To Kitsune Island", on) end)
-    SecDracoKitsune.CreateToggle({ Title = "Auto Collect Soul Ember", Default = Config.Get("Auto Collect Soul Ember", false) }, function(on) Config.Save("Auto Collect Soul Ember", on) end)
-    SecDracoKitsune.CreateToggle({ Title = "Auto Summon Soul Ember", Default = Config.Get("Auto Summon Soul Ember", false) }, function(on) Config.Save("Auto Summon Soul Ember", on) end)
+    local SecDraco = PageRace.CreateSection("Draco V4")
+    SecDraco.CreateToggle({ Title = "Auto Upgrade Race V2-V3 Draco", Default = Config.Get("Auto Upgrade Race V2-V3 Draco", false) }, function(on) Config.Save("Auto Upgrade Race V2-V3 Draco", on) end)
+    SecDraco.CreateToggle({ Title = "Auto Trial Draco", Default = Config.Get("Auto Trial Draco", false) }, function(on) Config.Save("Auto Trial Draco", on) end)
+    SecDraco.CreateToggle({ Title = "Auto Finish Train Draco Quest", Default = Config.Get("Auto Finish Train Draco Quest", false) }, function(on) Config.Save("Auto Finish Train Draco Quest", on) end)
+    SecDraco.CreateToggle({ Title = "Fully Trial Draco", Default = Config.Get("Fully Trial Draco", false) }, function(on) Config.Save("Fully Trial Draco", on) end)
 
-    local SecPrehistoric = PageSeaRace.CreateSection("Prehistoric Island & Volcano")
+    -- Page 12: Island Events
+    local PageIsland = Main.CreatePage({ Page_Name = "Island Events", Page_Title = "Kitsune & Prehistoric Island" })
+    local SecKitsune = PageIsland.CreateSection("Kitsune Island")
+    SecKitsune.CreateToggle({ Title = "Auto Spawn Kitsune Island", Default = Config.Get("Auto Spawn Kitsune Island", false) }, function(on) Config.Save("Auto Spawn Kitsune Island", on) end)
+    SecKitsune.CreateToggle({ Title = "Teleport To Kitsune Island", Default = Config.Get("Teleport To Kitsune Island", false) }, function(on) Config.Save("Teleport To Kitsune Island", on) end)
+    SecKitsune.CreateToggle({ Title = "Auto Collect Soul Ember", Default = Config.Get("Auto Collect Soul Ember", false) }, function(on) Config.Save("Auto Collect Soul Ember", on) end)
+    SecKitsune.CreateToggle({ Title = "Auto Summon Soul Ember", Default = Config.Get("Auto Summon Soul Ember", false) }, function(on) Config.Save("Auto Summon Soul Ember", on) end)
+
+    local SecPrehistoric = PageIsland.CreateSection("Prehistoric Island & Volcano")
     SecPrehistoric.CreateToggle({ Title = "Auto Crafting Volcanic Magnet", Default = Config.Get("Auto Crafting Volcanic Magnet", false) }, function(on) Config.Save("Auto Crafting Volcanic Magnet", on) end)
     SecPrehistoric.CreateToggle({ Title = "Auto Find Prehistoric Island", Default = Config.Get("Auto Find Prehistoric Island", false) }, function(on) Config.Save("Auto Find Prehistoric Island", on) end)
     SecPrehistoric.CreateToggle({ Title = "Auto Tween To Prehistoric Island", Default = Config.Get("Auto Tween To Prehistoric Island", false) }, function(on) Config.Save("Auto Tween To Prehistoric Island", on) end)
@@ -6550,20 +6628,383 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
     end)
 
     --==========================================================================
-    -- Page 11: Events, Players, ESP & Misc
+    -- Page 13: Christmas Event
     --==========================================================================
-    Loader.SetProgress(95, "Loading Events, Players & Misc")
+    Loader.SetProgress(93, "Loading Christmas Event")
+    local PageChristmas = Main.CreatePage({ Page_Name = "Christmas", Page_Title = "Christmas Event" })
+    local SecChristmas = PageChristmas.CreateSection("Christmas Event")
+    local christmasStatus = SecChristmas.CreateLabel({ Title = "Status: Waiting for Christmas event" })
+    SecChristmas.CreateToggle({ Title = "Auto Deliver Christmas Gifts", Default = Config.Get("Auto Deliver Christmas Gifts", false) }, function(on)
+        Config.Save("Auto Deliver Christmas Gifts", on)
+    end)
+    SecChristmas.CreateToggle({ Title = "Auto Collect Christmas Gift Boxes", Default = Config.Get("Auto Collect Christmas Gift Boxes", false) }, function(on)
+        Config.Save("Auto Collect Christmas Gift Boxes", on)
+    end)
+    SecChristmas.CreateToggle({ Title = "Auto Krampus Event", Default = Config.Get("Auto Krampus Event", false) }, function(on)
+        Config.Save("Auto Krampus Event", on)
+    end)
+    SecChristmas.CreateToggle({ Title = "Auto Present Event", Default = Config.Get("Auto Present Event", false) }, function(on)
+        Config.Save("Auto Present Event", on)
+    end)
+    SecChristmas.CreateBox({ Title = "Candy reward to buy", Placeholder = "Exact reward name", Default = Config.Get("Christmas Candy Reward", "") }, function(value)
+        Config.Save("Christmas Candy Reward", tostring(value or ""))
+    end)
+    SecChristmas.CreateDropdown({
+        Title = "Race Reroll target",
+        List = { "Human", "Mink", "Fishman", "Skypiea" },
+        Search = false,
+        Selected = false,
+        Default = Config.Get("Christmas Candy Race", "Human"),
+    }, function(value)
+        Config.Save("Christmas Candy Race", value)
+    end)
+    SecChristmas.CreateToggle({ Title = "Auto Buy Selected Candy Reward", Default = Config.Get("Auto Buy Selected Candy Reward", false) }, function(on)
+        Config.Save("Auto Buy Selected Candy Reward", on)
+    end)
+
+    local christmasRemotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local christmasEvent = christmasRemotes and christmasRemotes:FindFirstChild("ChristmasEvent")
+    local chimneyCooldowns = {}
+    local roomBells = {}
+    local roomActive = false
+    local roomFree = false
+    local roomFinish = nil
+    local lastSantaStatusAt = 0
+    local lastTradeAt = 0
+    local lastCandyBuyAt = 0
+    local santaStatus = {}
+    local santaPosition = Vector3.new(-1042, 22, -14511)
+    local elfPosition = Vector3.new(-1311, 32, -14694)
+    local krampusPortalPosition = Vector3.new(-1284, 42, -14689)
+
+    local function christmasStatusText(text)
+        christmasStatus.SetText("Status: " .. text)
+    end
+
+    local function christmasRoot()
+        local character = LocalPlayer.Character
+        return character and character:FindFirstChild("HumanoidRootPart")
+    end
+
+    local function christmasPosition(value)
+        if typeof(value) == "CFrame" then
+            return value.Position
+        end
+        if typeof(value) == "Vector3" then
+            return value
+        end
+        return nil
+    end
+
+    if christmasEvent and christmasEvent:IsA("RemoteEvent") then
+        RoseXHub.TrackConnection(christmasEvent.OnClientEvent:Connect(function(eventType, arg2, arg3, arg4)
+            if eventType == "ChimneyArrive" then
+                roomActive = true
+                roomFree = false
+                roomFinish = nil
+                table.clear(roomBells)
+            elseif eventType == "ChimneyRest" then
+                if typeof(arg2) == "Instance" and type(arg3) == "number" then
+                    chimneyCooldowns[arg2] = arg3
+                end
+                roomActive = false
+            elseif eventType == "RoomHouse" then
+                roomActive = true
+                if (arg3 == "Say" or arg3 == "Reply") and arg4 then
+                    christmasEvent:FireServer("RoomHouse", arg4, true)
+                end
+            elseif eventType == "RoomScene" then
+                roomActive = true
+            end
+
+            if arg2 == "Free" or arg2 == "Hold" then
+                roomFree = arg2 == "Free"
+            elseif arg2 == "Finish" then
+                roomFinish = christmasPosition(arg3)
+            elseif arg2 == "Ring" and type(arg4) == "table" then
+                local bellPosition = christmasPosition(arg4.Spot)
+                if bellPosition then
+                    roomBells[arg3] = bellPosition
+                end
+            end
+        end))
+    end
+
+    RoseXHub.SpawnLoop("ChristmasEventRunner", 0.35, function()
+        local deliverGifts = Settings["Auto Deliver Christmas Gifts"]
+        local collectBoxes = Settings["Auto Collect Christmas Gift Boxes"]
+        local krampusEnabled = Settings["Auto Krampus Event"]
+        local collectPresents = Settings["Auto Present Event"]
+        local buyCandy = Settings["Auto Buy Selected Candy Reward"]
+        if not deliverGifts and not collectBoxes and not krampusEnabled and not collectPresents and not buyCandy then
+            return
+        end
+        if not World.IsSea3 then
+            christmasStatusText("Christmas activities require Sea 3")
+            return
+        end
+
+        local root = christmasRoot()
+        if not root then
+            christmasStatusText("Waiting for character")
+            return
+        end
+        local currentRemotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local santa = currentRemotes and currentRemotes:FindFirstChild("ChristmasSanta")
+        local elf = currentRemotes and currentRemotes:FindFirstChild("ChristmasTreeElf")
+        if (deliverGifts or krampusEnabled) and (not christmasEvent or not santa) then
+            christmasStatusText("Christmas remotes unavailable")
+            return
+        end
+
+        if buyCandy and tick() - lastCandyBuyAt >= 8 then
+            local rewardName = tostring(Settings["Christmas Candy Reward"] or "")
+            if rewardName ~= "" then
+                local data = LocalPlayer:FindFirstChild("Data")
+                local raceValue = data and data:FindFirstChild("Race")
+                local targetRace = Settings["Christmas Candy Race"]
+                local ok, candies, catalog = pcall(function()
+                    return World.CommF("Candies", "Check")
+                end)
+                if ok and type(catalog) == "table" then
+                    for categoryName, itemList in pairs(catalog) do
+                        for itemId, itemInfo in pairs(itemList) do
+                            if type(itemInfo) == "table" and itemInfo[1] == rewardName
+                                and tonumber(candies) and tonumber(itemInfo[2])
+                                and tonumber(candies) >= tonumber(itemInfo[2])
+                                and (rewardName ~= "Race Reroll"
+                                    or (raceValue and table.find({ "Human", "Mink", "Fishman", "Skypiea" }, targetRace)
+                                        and raceValue.Value ~= targetRace))
+                            then
+                                World.CommF("Candies", "Buy", categoryName, itemId)
+                                lastCandyBuyAt = tick()
+                                christmasStatusText("Bought " .. rewardName)
+                                return
+                            end
+                        end
+                    end
+                elseif not ok then
+                    warn("[RoseXHub] Could not read Christmas candy catalog.")
+                end
+            end
+        end
+
+        if collectPresents then
+            local origin = workspace:FindFirstChild("_WorldOrigin")
+            if origin then
+                for _, present in ipairs(origin:GetChildren()) do
+                    local box = present:FindFirstChild("Box")
+                    local prompt = box and box:FindFirstChildOfClass("ProximityPrompt")
+                    if present.Name == "Present" and box and prompt then
+                        christmasStatusText("Collecting presents")
+                        Nav.ToTarget(box.CFrame)
+                        if (root.Position - box.Position).Magnitude <= 10 and type(fireproximityprompt) == "function" then
+                            pcall(fireproximityprompt, prompt)
+                        end
+                        return
+                    end
+                end
+            end
+        end
+
+        if roomActive and root.Position.Y < -4000 then
+            local foe = Combat.DetectMob({ "Christmas Gift Mob", "Christmas Elf", "Krampus" })
+            if foe then
+                christmasStatusText("Clearing " .. foe.Name)
+                engageRaidOrSea(foe, 18)
+                return
+            end
+            if roomFinish then
+                christmasStatusText("Finishing chimney room")
+                Nav.ToTarget(CFrame.new(roomFinish + Vector3.new(0, 3, 0)))
+                if (root.Position - roomFinish).Magnitude <= 7 then
+                    roomFinish = nil
+                end
+                return
+            end
+            for bellKey, bellPos in pairs(roomBells) do
+                Nav.ToTarget(CFrame.new(bellPos + Vector3.new(0, 3, 0)))
+                if (root.Position - bellPos).Magnitude <= 5 and christmasEvent then
+                    christmasEvent:FireServer("RoomRing", bellKey)
+                    roomBells[bellKey] = nil
+                end
+                return
+            end
+            if roomFree then
+                christmasStatusText("Room cleared")
+                roomActive = false
+                return
+            end
+            local rooms = workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("ChristmasChimneyRooms")
+            if rooms then
+                local nearestPrompt, nearestPart, nearestDistance
+                for _, prompt in ipairs(rooms:GetDescendants()) do
+                    if prompt:IsA("ProximityPrompt") and prompt.Enabled then
+                        local part = prompt.Parent:IsA("BasePart") and prompt.Parent or prompt.Parent:FindFirstChildWhichIsA("BasePart", true)
+                        if part then
+                            local distance = (root.Position - part.Position).Magnitude
+                            if not nearestDistance or distance < nearestDistance then
+                                nearestPrompt, nearestPart, nearestDistance = prompt, part, distance
+                            end
+                        end
+                    end
+                end
+                if nearestPrompt and nearestPart and nearestDistance then
+                    if nearestDistance <= 12 and type(fireproximityprompt) == "function" then
+                        pcall(fireproximityprompt, nearestPrompt)
+                        christmasStatusText("Opening chimney room")
+                    else
+                        christmasStatusText("Finding room objective")
+                        Nav.ToTarget(nearestPart.CFrame)
+                    end
+                    return
+                end
+            end
+            christmasStatusText("Exploring chimney room")
+            return
+        elseif root.Position.Y >= -4000 then
+            roomActive = false
+        end
+
+        if deliverGifts or krampusEnabled then
+            local enemies = workspace:FindFirstChild("Enemies")
+            if enemies then
+                local bestMob, bestDistance
+                for _, mob in ipairs(enemies:GetChildren()) do
+                    if CollectionService:HasTag(mob, "ChristmasGiftMob") and World.IsMobAlive(mob) then
+                        local distance = (root.Position - mob.HumanoidRootPart.Position).Magnitude
+                        if not bestDistance or distance < bestDistance then
+                            bestMob, bestDistance = mob, distance
+                        end
+                    end
+                end
+                if bestMob then
+                    christmasStatusText("Fighting " .. bestMob.Name)
+                    engageRaidOrSea(bestMob, 24)
+                    return
+                end
+            end
+        end
+
+        if krampusEnabled and workspace:GetAttribute("ChristmasKrampusFight") == "Open" then
+            christmasStatusText("Entering Krampus portal")
+            Nav.ToTarget(CFrame.new(krampusPortalPosition))
+            return
+        end
+        if krampusEnabled then
+            local arena = workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("KrampusArena")
+            local arenaCenter = arena and arena:GetAttribute("KrampusArenaCenter")
+            if arenaCenter then
+                local foe = Combat.DetectMob({ "Krampus", "Krampus Minion", "Christmas Gift Mob" })
+                if foe then
+                    christmasStatusText("Fighting " .. foe.Name)
+                    engageRaidOrSea(foe, 32)
+                else
+                    christmasStatusText("Waiting in Krampus arena")
+                    Nav.ToTarget(CFrame.new(arenaCenter + Vector3.new(0, 55, 0)))
+                end
+                return
+            end
+        end
+
+        if deliverGifts or krampusEnabled then
+            if tick() - lastSantaStatusAt >= 15 and santa and santa:IsA("RemoteFunction") then
+                local ok, result = pcall(santa.InvokeServer, santa, "Status")
+                if ok and type(result) == "table" then
+                    santaStatus = result
+                elseif not ok then
+                    warn("[RoseXHub] Could not refresh Christmas gift status.")
+                end
+                lastSantaStatusAt = tick()
+            end
+            local giftsLeft = tonumber(santaStatus.Left) or 0
+            if deliverGifts and giftsLeft > 0 and christmasEvent then
+                local nearestMouth, nearestDistance
+                for _, mouth in ipairs(CollectionService:GetTagged("ChristmasChimneyMouth")) do
+                    if mouth:IsA("BasePart") and mouth:GetAttribute("Open") then
+                        local readyAt = chimneyCooldowns[mouth]
+                        local serverNow = workspace:GetServerTimeNow()
+                        local distance = (root.Position - mouth.Position).Magnitude
+                        if (not readyAt or serverNow >= readyAt) and (not nearestDistance or distance < nearestDistance) then
+                            nearestMouth, nearestDistance = mouth, distance
+                        end
+                    end
+                end
+                if nearestMouth then
+                    christmasStatusText(("Delivering gifts (%d left)"):format(giftsLeft))
+                    if nearestDistance <= 8 then
+                        chimneyCooldowns[nearestMouth] = workspace:GetServerTimeNow() + 20
+                        christmasEvent:FireServer("ChimneyJump", nearestMouth, workspace:GetServerTimeNow())
+                    else
+                        Nav.ToTarget(CFrame.new(nearestMouth.Position + Vector3.new(0, 4, 0)))
+                    end
+                    return
+                end
+                if (root.Position - santaPosition).Magnitude > 80 then
+                    christmasStatusText("Finding open chimney")
+                    Nav.ToTarget(CFrame.new(santaPosition + Vector3.new(0, 55, 0)))
+                    return
+                end
+            end
+
+            local stockings = World.GetItemCount("Christmas Stocking")
+            local ornaments = World.GetItemCount("Christmas Ornament")
+            if krampusEnabled and stockings >= 10 and ornaments >= 30 and tick() - lastTradeAt >= 60 and elf and elf:IsA("RemoteFunction") then
+                christmasStatusText("Summoning Krampus")
+                Nav.ToTarget(CFrame.new(elfPosition + Vector3.new(0, 5, 0)))
+                if (root.Position - elfPosition).Magnitude <= 12 then
+                    pcall(elf.InvokeServer, elf, "Summon")
+                    lastTradeAt = tick()
+                end
+                return
+            end
+            if deliverGifts and tick() - lastTradeAt >= 60 and santaStatus.Round and stockings >= 20 and santa and santa:IsA("RemoteFunction") then
+                christmasStatusText("Restocking Christmas gifts")
+                Nav.ToTarget(CFrame.new(santaPosition + Vector3.new(0, 5, 0)))
+                if (root.Position - santaPosition).Magnitude <= 12 then
+                    pcall(santa.InvokeServer, santa, "Restock")
+                    lastTradeAt = tick()
+                    lastSantaStatusAt = 0
+                end
+                return
+            end
+        end
+
+        if collectBoxes or (krampusEnabled and (World.GetItemCount("Christmas Stocking") < 10 or World.GetItemCount("Christmas Ornament") < 30)) then
+            local boxes = workspace:FindFirstChild("ChristmasGiftBoxes")
+            if boxes then
+                for _, giftBox in ipairs(boxes:GetChildren()) do
+                    local body = giftBox:FindFirstChild("BoxBody", true)
+                    if body and body:IsA("BasePart") and giftBox:GetAttribute("GiftBoxState") == "Idle" then
+                        christmasStatusText("Collecting Christmas gift boxes")
+                        Nav.ToTarget(CFrame.new(body.Position + Vector3.new(0, 8, 0)))
+                        if (root.Position - body.Position).Magnitude <= 12 then
+                            local registerAttack = World.GetNetRemote("RE/RegisterAttack")
+                            local registerHit = World.GetNetRemote("RE/RegisterHit")
+                            if registerAttack and registerHit then
+                                registerAttack:FireServer(0)
+                                registerHit:FireServer(body, {})
+                            end
+                        end
+                        return
+                    end
+                end
+            end
+        end
+
+        if buyCandy then
+            christmasStatusText("Waiting for candy or selected reward")
+        elseif deliverGifts or collectBoxes or krampusEnabled then
+            christmasStatusText("Waiting for Christmas event")
+        end
+    end)
+
+    -- Page 14: Players, ESP & Misc
+    Loader.SetProgress(95, "Loading Players & Misc")
     local PageMisc = Main.CreatePage({ Page_Name = "Misc", Page_Title = "Players & ESP" })
 
-    local SecSeasonal = PageMisc.CreateSection("Seasonal Events")
-    SecSeasonal.CreateToggle({ Title = "Auto Present Event", Default = Config.Get("Auto Present Event", false) }, function(on) Config.Save("Auto Present Event", on) end)
+    local SecSeasonal = PageMisc.CreateSection("Other Events")
     SecSeasonal.CreateToggle({ Title = "Auto Celestial Soldier", Default = Config.Get("Auto Celestial Soldier", false) }, function(on) Config.Save("Auto Celestial Soldier", on) end)
-    SecSeasonal.CreateToggle({ Title = "Auto Event Halloween", Default = Config.Get("Auto Event Halloween", false) }, function(on) Config.Save("Auto Event Halloween", on) end)
-    SecSeasonal.CreateToggle({ Title = "Auto Farm Pumpkins", Default = Config.Get("Auto Farm Pumpkins", false) }, function(on) Config.Save("Auto Farm Pumpkins", on) end)
-    SecSeasonal.CreateToggle({ Title = "Auto Farm Jack o' Lantern & Pumpkin Snowman", Default = Config.Get("Auto Farm Jack o' Lantern & Pumpkin Snowman", false) }, function(on) Config.Save("Auto Farm Jack o' Lantern & Pumpkin Snowman", on) end)
-    SecSeasonal.CreateToggle({ Title = "Auto Halloween Bosses", Default = Config.Get("Auto Halloween Bosses", false) }, function(on) Config.Save("Auto Halloween Bosses", on) end)
-    SecSeasonal.CreateToggle({ Title = "Auto Summon Great Pumpkin", Default = Config.Get("Auto Summon Great Pumpkin", false) }, function(on) Config.Save("Auto Summon Great Pumpkin", on) end)
-    SecSeasonal.CreateToggle({ Title = "Auto Collect Candy Spill", Default = Config.Get("Auto Collect Candy Spill", false) }, function(on) Config.Save("Auto Collect Candy Spill", on) end)
 
     local SecPlayers = PageMisc.CreateSection("Players")
     local function getPlayerList()
@@ -6739,57 +7180,11 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
             end
         end
 
-        if Settings["Auto Present Event"] then
-            local wo = workspace:FindFirstChild("_WorldOrigin")
-            if wo then
-                for _, c in ipairs(wo:GetChildren()) do
-                    if c.Name == "Present" and c:FindFirstChild("Box") and c.Box:FindFirstChild("ProximityPrompt") then
-                        Nav.ToTarget(c.Box.CFrame)
-                        if type(fireproximityprompt) == "function" then pcall(fireproximityprompt, c.Box.ProximityPrompt) end
-                        return
-                    end
-                end
-            end
-        end
-
         if Settings["Auto Celestial Soldier"] then
             local mob = Combat.DetectMob({ "Celestial Soldier", "Rip Commander" })
             if mob then engageRaidOrSea(mob, 20); return end
         end
 
-        if Settings["Auto Summon Great Pumpkin"] then
-            local map = World.GetMap()
-            for _, rootFolder in ipairs({ workspace:FindFirstChild("_WorldOrigin"), map, workspace }) do
-                if rootFolder then
-                    for _, obj in ipairs(rootFolder:GetChildren()) do
-                        if string.find(string.lower(obj.Name), "pumpkin", 1, true) and (obj:IsA("Model") or obj:IsA("BasePart")) then
-                            local pp = obj:FindFirstChildOfClass("ProximityPrompt") or obj:FindFirstChildWhichIsA("ProximityPrompt", true)
-                            local cd = obj:FindFirstChildOfClass("ClickDetector") or obj:FindFirstChildWhichIsA("ClickDetector", true)
-                            if pp or cd then
-                                Nav.ToTarget(obj:IsA("BasePart") and obj.CFrame or obj:GetPivot())
-                                if pp and type(fireproximityprompt) == "function" then pcall(fireproximityprompt, pp) end
-                                if cd and type(fireclickdetector) == "function" then pcall(fireclickdetector, cd) end
-                                World.CommF("Halloween", "Summon")
-                                return
-                            end
-                        end
-                    end
-                end
-            end
-            World.CommF("Halloween", "Summon")
-        end
-        if Settings["Auto Event Halloween"] or Settings["Auto Halloween Bosses"] or Settings["Auto Farm Jack o' Lantern & Pumpkin Snowman"] then
-            local hMob = Combat.DetectMob({ "Great Pumpkin", "Pumpkin Snowman", "Jack o' Lantern" })
-            if hMob then engageRaidOrSea(hMob, 20); return end
-        end
-
-        if Settings["Auto Collect Candy Spill"] or Settings["Auto Farm Pumpkins"] then
-            for _, obj in ipairs(workspace:GetChildren()) do
-                if (string.find(obj.Name, "Candy", 1, true) or string.find(obj.Name, "Pumpkin", 1, true)) and obj:IsA("BasePart") then
-                    Nav.ToTarget(obj.CFrame); return
-                end
-            end
-        end
     end)
 end
 
@@ -6814,7 +7209,7 @@ do
     task.delay(0.8, Loader.Close)
     RoseXHub.UI.CreateNoti({
         Title = RoseXHub.Name,
-        Desc = "Loaded cleanly! All 11 tabs ready.",
+        Desc = "Loaded cleanly! All 14 tabs ready.",
         ShowTime = 5,
     })
 end
