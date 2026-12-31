@@ -670,7 +670,7 @@ do
             Name = "MainFrame",
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.new(0.5, 0, 0.5, 0),
-            Size = UDim2.new(0, 740, 0, 480),
+            Size = UDim2.new(0, 820, 0, 540),
             BackgroundColor3 = Theme.Bg,
             BorderSizePixel = 0,
             ClipsDescendants = true,
@@ -683,7 +683,7 @@ do
         local function updateScale()
             local cam = workspace.CurrentCamera
             local vs = cam and cam.ViewportSize or Vector2.new(1280, 720)
-            uiScale.Scale = math.clamp(math.min(vs.X / 800, vs.Y / 530), 0.58, 1.05)
+            uiScale.Scale = math.clamp(math.min(vs.X / 880, vs.Y / 590), 0.58, 1.05)
         end
         updateScale()
         if workspace.CurrentCamera then
@@ -787,7 +787,7 @@ do
         -- Sidebar
         local sidebar = create("Frame", {
             Position = UDim2.new(0, 0, 0, 48),
-            Size = UDim2.new(0, 174, 1, -48),
+            Size = UDim2.new(0, 190, 1, -48),
             BackgroundColor3 = Theme.Sidebar,
             BorderSizePixel = 0,
         }, root)
@@ -798,9 +798,26 @@ do
             BorderSizePixel = 0,
         }, sidebar)
 
+        local tabSearch = create("TextBox", {
+            Position = UDim2.new(0, 8, 0, 8),
+            Size = UDim2.new(1, -16, 0, 28),
+            BackgroundColor3 = Theme.Control,
+            BorderSizePixel = 0,
+            Text = "",
+            PlaceholderText = "Search menu...",
+            Font = Enum.Font.Gotham,
+            TextSize = 11,
+            TextColor3 = Theme.Text,
+            PlaceholderColor3 = Theme.Muted,
+            ClearTextOnFocus = false,
+            TextXAlignment = Enum.TextXAlignment.Left,
+        }, sidebar)
+        create("UICorner", { CornerRadius = UDim.new(0, 7) }, tabSearch)
+        create("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, tabSearch)
+
         local tabScroll = create("ScrollingFrame", {
-            Position = UDim2.new(0, 8, 0, 10),
-            Size = UDim2.new(1, -16, 1, -20),
+            Position = UDim2.new(0, 8, 0, 44),
+            Size = UDim2.new(1, -16, 1, -52),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
             ScrollBarThickness = 2,
@@ -813,8 +830,8 @@ do
 
         -- Content area
         local contentArea = create("Frame", {
-            Position = UDim2.new(0, 174, 0, 48),
-            Size = UDim2.new(1, -174, 1, -48),
+            Position = UDim2.new(0, 190, 0, 48),
+            Size = UDim2.new(1, -190, 1, -48),
             BackgroundTransparency = 1,
             ClipsDescendants = true,
         }, root)
@@ -872,7 +889,7 @@ do
             minimized = not minimized
             sidebar.Visible = not minimized
             contentArea.Visible = not minimized
-            tweenObj(root, 0.18, { Size = minimized and UDim2.new(0, 740, 0, 48) or UDim2.new(0, 740, 0, 480) })
+            tweenObj(root, 0.18, { Size = minimized and UDim2.new(0, 820, 0, 48) or UDim2.new(0, 820, 0, 540) })
         end)
         RoseXHub.TrackConnection(UserInputService.InputBegan:Connect(function(input, gp)
             if not gp and (input.KeyCode == Enum.KeyCode.RightControl or input.KeyCode == Enum.KeyCode.Insert) then
@@ -884,13 +901,21 @@ do
         local activePage = nil
         local MainObj = {}
 
+        tabSearch:GetPropertyChangedSignal("Text"):Connect(function()
+            local query = string.lower(tabSearch.Text or "")
+            for _, page in ipairs(pages) do
+                local name = string.lower(page.Name or "")
+                page.Btn.Visible = query == "" or string.find(name, query, 1, true) ~= nil
+            end
+        end)
+
         function MainObj.CreatePage(pCfg)
             pCfg = pCfg or {}
             local pageName = tostring(pCfg.Page_Name or "Page")
             local pageTitle = tostring(pCfg.Page_Title or pageName)
 
             local tabBtn = create("TextButton", {
-                Size = UDim2.new(1, 0, 0, 32),
+                Size = UDim2.new(1, 0, 0, 36),
                 BackgroundColor3 = Theme.Card,
                 BackgroundTransparency = 1,
                 BorderSizePixel = 0,
@@ -944,7 +969,7 @@ do
                 LayoutOrder = 0,
             }, pageFrame)
 
-            local pageRec = { Btn = tabBtn, Indicator = indicator, Frame = pageFrame }
+            local pageRec = { Name = pageName, Btn = tabBtn, Indicator = indicator, Frame = pageFrame }
             table.insert(pages, pageRec)
 
             local function activate()
@@ -4598,7 +4623,7 @@ function RoseXHub.Modules.BuildCorePages(Main, Loader)
 
     -- Page 2: Status & Server
     Loader.SetProgress(20, "Loading Status & Server")
-    local PageStatus = Main.CreatePage({ Page_Name = "Status And Server", Page_Title = "Status & Server Hop" })
+    local PageStatus = Main.CreatePage({ Page_Name = "Server", Page_Title = "Server & Live Status" })
     local SecStatus = PageStatus.CreateSection("Live Status")
     local TimerLabel = SecStatus.CreateLabel({ Title = "Timer: ..." })
     local TimerServerLabel = SecStatus.CreateLabel({ Title = "Server Timer: ..." })
@@ -4681,21 +4706,21 @@ function RoseXHub.Modules.BuildCorePages(Main, Loader)
 
     -- Page 3: LocalPlayer & Teleports
     Loader.SetProgress(28, "Loading LocalPlayer")
-    local PageLocal = Main.CreatePage({ Page_Name = "LocalPlayer", Page_Title = "Local Player & Teleport" })
+    local PageLocal = Main.CreatePage({ Page_Name = "Player", Page_Title = "Player & Teleport" })
     local SecLocal = PageLocal.CreateSection("Local Player")
 
     local viTranslations = {
         ["Shop"] = "Cua Hang",
-        ["Status And Server"] = "Trang Thai & Server",
-        ["LocalPlayer"] = "Nhan Vat & Dich Chuyen",
-        ["Setting Farm"] = "Cai Dat Farm",
-        ["Hold and Select Skill"] = "Chon & Giu Chieu",
-        ["Farming"] = "Tu Dong Farm",
-        ["Stack Farming"] = "Farm Xep Chong",
-        ["Items And Quests"] = "Vat Pham & Nhiem Vu",
-        ["Raid And Fruit"] = "Raid & Trai Ac Quy",
-        ["Sea And Race V4"] = "Bien & Toc V4",
-        ["Misc And Players"] = "Tien Ich & Nguoi Choi",
+        ["Server"] = "Server",
+        ["Player"] = "Nhan Vat",
+        ["Farm Settings"] = "Cai Dat",
+        ["Skills"] = "Ky Nang",
+        ["Farming"] = "Tu Dong",
+        ["Progress"] = "Tien Trinh",
+        ["Items"] = "Vat Pham",
+        ["Raids & Fruit"] = "Raid & Trai",
+        ["Sea & Race"] = "Bien & Toc",
+        ["Misc"] = "Tien Ich",
         ["Start Farm"] = "Bat Dau Farm",
         ["Auto Stats"] = "Tu Dong Cong Diem",
         ["Auto Translate"] = "Tu Dong Dich UI",
@@ -5055,7 +5080,7 @@ function RoseXHub.Modules.BuildCorePages(Main, Loader)
 
     -- Page 4: Setting Farm
     Loader.SetProgress(36, "Loading Farm Settings")
-    local PageSetFarm = Main.CreatePage({ Page_Name = "Setting Farm", Page_Title = "Combat & Tween Settings" })
+    local PageSetFarm = Main.CreatePage({ Page_Name = "Farm Settings", Page_Title = "Farm Settings" })
     local SecSetFarm = PageSetFarm.CreateSection("Combat & Buffs")
 
     SecSetFarm.CreateDropdown({ Title = "Select Weapon", List = { "Melee", "Sword", "Blox Fruit" }, Search = false, Selected = false, Default = Config.Get("Select Weapon", "Melee") }, function(v)
@@ -5253,7 +5278,7 @@ function RoseXHub.Modules.BuildCorePages(Main, Loader)
 
     -- Page 5: Hold and Select Skill
     Loader.SetProgress(44, "Loading Skills")
-    local PageSkills = Main.CreatePage({ Page_Name = "Hold and Select Skill", Page_Title = "Select & Hold Skills" })
+    local PageSkills = Main.CreatePage({ Page_Name = "Skills", Page_Title = "Skills" })
     local SecSelSkill = PageSkills.CreateSection("Select Skills")
     local function addSkillSelect(cat, keys)
         local keyName = "Select Skills " .. cat
@@ -5297,7 +5322,7 @@ function RoseXHub.Modules.BuildCorePages(Main, Loader)
 
     -- Page 6: Farming
     Loader.SetProgress(52, "Loading Farming")
-    local PageFarm = Main.CreatePage({ Page_Name = "Farming", Page_Title = "Auto Farming & Quests" })
+    local PageFarm = Main.CreatePage({ Page_Name = "Farming", Page_Title = "Farming & Quests" })
     local SecFarmMain = PageFarm.CreateSection("Main Farming")
     local SecSecret = PageFarm.CreateSection("Secret Quest")
     local SecMastery = PageFarm.CreateSection("Mastery Farm")
@@ -5423,7 +5448,7 @@ function RoseXHub.Modules.BuildStackAndItemsPages(Main, Loader)
     -- Page 7: Stack Farming (Completed past 41%)
     --==========================================================================
     Loader.SetProgress(60, "Loading Stack Farming")
-    local PageStack = Main.CreatePage({ Page_Name = "Stack Farming", Page_Title = "World Progression, Bosses & Collectibles" })
+    local PageStack = Main.CreatePage({ Page_Name = "Progress", Page_Title = "World Progression" })
 
     local SecWorld = PageStack.CreateSection("Auto World")
     SecWorld.CreateToggle({ Title = "Auto New World", Default = Config.Get("Auto New World", false) }, function(on)
@@ -5827,7 +5852,7 @@ function RoseXHub.Modules.BuildStackAndItemsPages(Main, Loader)
     -- Page 8: Items & Quests
     --==========================================================================
     Loader.SetProgress(70, "Loading Items & Quests")
-    local PageItems = Main.CreatePage({ Page_Name = "Items And Quests", Page_Title = "Legendary Items, Races & Upgrades" })
+    local PageItems = Main.CreatePage({ Page_Name = "Items", Page_Title = "Items & Races" })
 
     local SecSwords = PageItems.CreateSection("Sword Quests")
     SecSwords.CreateToggle({ Title = "Auto Saber (Sea 1)", Default = Config.Get("Auto Saber", false) }, function(on) Config.Save("Auto Saber", on) end)
@@ -6090,7 +6115,7 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
     -- Page 9: Raid & Fruit
     --==========================================================================
     Loader.SetProgress(80, "Loading Raid & Devil Fruit")
-    local PageRaidFruit = Main.CreatePage({ Page_Name = "Raid And Fruit", Page_Title = "Raids, Dungeons & Devil Fruit" })
+    local PageRaidFruit = Main.CreatePage({ Page_Name = "Raids & Fruit", Page_Title = "Raids & Devil Fruit" })
 
     local SecRaid = PageRaidFruit.CreateSection("Raid & Dungeon")
     local chipList = { "Flame", "Ice", "Quake", "Light", "Dark", "Spider", "Rumble", "Magma", "Buddha", "Sand", "Phoenix", "Dough" }
@@ -6263,7 +6288,7 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
     -- Page 10: Sea Events, Mirage, Race V4 & Islands
     --==========================================================================
     Loader.SetProgress(88, "Loading Sea Events & Race V4")
-    local PageSeaRace = Main.CreatePage({ Page_Name = "Sea And Race V4", Page_Title = "Sea Events, Mirage, Prehistoric & Race V4" })
+    local PageSeaRace = Main.CreatePage({ Page_Name = "Sea & Race", Page_Title = "Sea Events & Race V4" })
 
     local SecSea = PageSeaRace.CreateSection("Sea Events & Leviathan")
     SecSea.CreateToggle({ Title = "Auto Sea Event", Default = Config.Get("Auto Sea Event", false) }, function(on) Config.Save("Auto Sea Event", on) end)
@@ -6528,7 +6553,7 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
     -- Page 11: Events, Players, ESP & Misc
     --==========================================================================
     Loader.SetProgress(95, "Loading Events, Players & Misc")
-    local PageMisc = Main.CreatePage({ Page_Name = "Misc And Players", Page_Title = "Events, Players, ESP & Misc" })
+    local PageMisc = Main.CreatePage({ Page_Name = "Misc", Page_Title = "Players & ESP" })
 
     local SecSeasonal = PageMisc.CreateSection("Seasonal Events")
     SecSeasonal.CreateToggle({ Title = "Auto Present Event", Default = Config.Get("Auto Present Event", false) }, function(on) Config.Save("Auto Present Event", on) end)
