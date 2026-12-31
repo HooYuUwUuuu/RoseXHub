@@ -383,8 +383,8 @@ do
         CardHover = Color3.fromRGB(32, 36, 50),
         Control = Color3.fromRGB(24, 27, 37),
         Border = Color3.fromRGB(38, 43, 58),
-        Accent = Color3.fromRGB(245, 175, 45),
-        AccentDark = Color3.fromRGB(185, 122, 24),
+        Accent = Color3.fromRGB(244, 63, 94),
+        AccentDark = Color3.fromRGB(190, 24, 93),
         Text = Color3.fromRGB(244, 246, 250),
         Muted = Color3.fromRGB(142, 152, 172),
         Success = Color3.fromRGB(52, 211, 153),
@@ -2196,7 +2196,7 @@ do
         frame.BorderSizePixel = 0
         Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 12)
         local stroke = Instance.new("UIStroke", frame)
-        stroke.Color = Color3.fromRGB(245, 184, 65)
+        stroke.Color = Color3.fromRGB(244, 63, 94)
         stroke.Thickness = 1
 
         local top = Instance.new("TextLabel", frame)
@@ -2206,7 +2206,7 @@ do
         top.Text = "Server Browser (Low Players)"
         top.Font = Enum.Font.GothamBold
         top.TextSize = 14
-        top.TextColor3 = Color3.fromRGB(245, 184, 65)
+        top.TextColor3 = Color3.fromRGB(244, 63, 94)
         top.TextXAlignment = Enum.TextXAlignment.Left
 
         local closeBtn = Instance.new("TextButton", frame)
@@ -2271,7 +2271,7 @@ do
                 local join = Instance.new("TextButton", row)
                 join.Position = UDim2.new(1, -72, 0.5, -12)
                 join.Size = UDim2.new(0, 62, 0, 24)
-                join.BackgroundColor3 = Color3.fromRGB(245, 184, 65)
+                join.BackgroundColor3 = Color3.fromRGB(244, 63, 94)
                 join.Text = "Join"
                 join.Font = Enum.Font.GothamBold
                 join.TextSize = 11
@@ -4772,7 +4772,7 @@ function RoseXHub.Modules.BuildCorePages(Main, Loader)
         win.BorderSizePixel = 0
         Instance.new("UICorner", win).CornerRadius = UDim.new(0, 10)
         local stroke = Instance.new("UIStroke", win)
-        stroke.Color = Color3.fromRGB(245, 184, 65)
+        stroke.Color = Color3.fromRGB(244, 63, 94)
         stroke.Thickness = 1.2
 
         local top = Instance.new("Frame", win)
@@ -4789,7 +4789,7 @@ function RoseXHub.Modules.BuildCorePages(Main, Loader)
         title.Font = Enum.Font.GothamBold
         title.TextSize = 13
         title.TextXAlignment = Enum.TextXAlignment.Left
-        title.TextColor3 = Color3.fromRGB(245, 184, 65)
+        title.TextColor3 = Color3.fromRGB(244, 63, 94)
 
         local refreshBtn = Instance.new("TextButton", top)
         refreshBtn.Size = UDim2.new(0, 66, 0, 24)
@@ -6662,7 +6662,7 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
         if Settings["ESP Devil Fruits"] then
             for _, obj in ipairs(workspace:GetChildren()) do
                 if (obj:IsA("Tool") or string.find(obj.Name, "Fruit", 1, true)) and obj:FindFirstChild("Handle") then
-                    addESP(obj.Handle, obj.Name, Color3.fromRGB(245, 184, 65), (obj.Handle.Position - hrp.Position).Magnitude)
+                    addESP(obj.Handle, obj.Name, Color3.fromRGB(244, 63, 94), (obj.Handle.Position - hrp.Position).Magnitude)
                 end
             end
         end
