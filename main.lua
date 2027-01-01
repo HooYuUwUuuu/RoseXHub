@@ -15,7 +15,7 @@ end
 
 local RoseXHub = {
     Name = "HooYuUwU",
-    Version = "v2.1",
+    Version = "v2.2",
     Folder = "RoseXHub",
     RunId = os.clock(),
     Connections = {},
@@ -2569,7 +2569,7 @@ do
 
     local activeFeatureKeys = {
         "Start Farm", "Auto Present Event", "Auto Deliver Christmas Gifts",
-        "Auto Collect Christmas Gift Boxes", "Auto Krampus Event", "Auto Celestial Soldier", "Auto Rip Commander",
+        "Auto Collect Christmas Gift Boxes", "Auto Krampus Event", "Kaitun Christmas", "Auto Celestial Soldier", "Auto Rip Commander",
         "Auto Attack Dungeon", "Auto Fishing", "Auto Secret Quest", "Teleport To Fruit",
         "Auto Factory", "Auto Pirate Raid", "Auto Elite Hunter", "Auto Touch Pad Haki",
         "Auto Summon Rip Indra", "Attack Rip Indra", "Attack Soul Reaper", "Attack Dough King",
@@ -6696,6 +6696,9 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
     local PageChristmas = Main.CreatePage({ Page_Name = "Christmas", Page_Title = "Christmas Event" })
     local SecChristmas = PageChristmas.CreateSection("Christmas Event")
     local christmasStatus = SecChristmas.CreateLabel({ Title = "Status: Waiting for Christmas event" })
+    SecChristmas.CreateToggle({ Title = "Kaitun Christmas", Default = Config.Get("Kaitun Christmas", false) }, function(on)
+        Config.Save("Kaitun Christmas", on)
+    end)
     SecChristmas.CreateToggle({ Title = "Auto Deliver Christmas Gifts", Default = Config.Get("Auto Deliver Christmas Gifts", false) }, function(on)
         Config.Save("Auto Deliver Christmas Gifts", on)
     end)
@@ -6727,6 +6730,8 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
     local christmasRemotes = ReplicatedStorage:FindFirstChild("Remotes")
     local christmasEvent = christmasRemotes and christmasRemotes:FindFirstChild("ChristmasEvent")
     local chimneyCooldowns = {}
+    local giftBoxCooldowns = {}
+    local sleighCooldownAt = 0
     local roomBells = {}
     local roomActive = false
     local roomFree = false
@@ -6793,12 +6798,25 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
     end
 
     RoseXHub.SpawnLoop("ChristmasEventRunner", 0.35, function()
-        local deliverGifts = Settings["Auto Deliver Christmas Gifts"]
-        local collectBoxes = Settings["Auto Collect Christmas Gift Boxes"]
-        local krampusEnabled = Settings["Auto Krampus Event"]
+        local kaitunChristmas = Settings["Kaitun Christmas"]
+        local deliverGifts = kaitunChristmas or Settings["Auto Deliver Christmas Gifts"]
+        local collectBoxes = kaitunChristmas or Settings["Auto Collect Christmas Gift Boxes"]
+        local krampusEnabled = kaitunChristmas or Settings["Auto Krampus Event"]
         local collectPresents = Settings["Auto Present Event"]
-        local buyCandy = Settings["Auto Buy Selected Candy Reward"]
-        if not deliverGifts and not collectBoxes and not krampusEnabled and not collectPresents and not buyCandy then
+        local buyCandy = kaitunChristmas or Settings["Auto Buy Selected Candy Reward"]
+        if not kaitunChristmas and not deliverGifts and not collectBoxes and not krampusEnabled and not collectPresents and not buyCandy then
+            return
+        end
+        if kaitunChristmas and not World.IsSea3 then
+            local data = LocalPlayer:FindFirstChild("Data")
+            local level = data and data:FindFirstChild("Level")
+            if level and tonumber(level.Value) and tonumber(level.Value) >= 1500 then
+                christmasStatusText("Travelling to Sea 3")
+                World.CommF("TravelZou")
+            else
+                christmasStatusText("Kaitun Christmas needs level 1500")
+            end
+            task.wait(15)
             return
         end
         if not World.IsSea3 then
@@ -6874,6 +6892,13 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
             if foe then
                 christmasStatusText("Clearing " .. foe.Name)
                 engageRaidOrSea(foe, 18)
+                return
+            end
+            local shafiDupes = workspace:FindFirstChild("ShafiDupes")
+            local shafiPart = shafiDupes and shafiDupes:FindFirstChildWhichIsA("BasePart", true)
+            if shafiPart then
+                christmasStatusText("Following chimney objective")
+                Nav.ToTarget(shafiPart.CFrame)
                 return
             end
             if roomFinish then
@@ -6981,6 +7006,19 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
             end
             local giftsLeft = tonumber(santaStatus.Left) or 0
             if deliverGifts and giftsLeft > 0 and christmasEvent then
+                local christmasSleigh = currentRemotes and currentRemotes:FindFirstChild("ChristmasSleigh")
+                if christmasSleigh and christmasSleigh:IsA("RemoteEvent")
+                    and (root.Position - santaPosition).Magnitude > 2800
+                    and sleighCooldownAt <= tick() then
+                    christmasStatusText("Calling Christmas sleigh")
+                    pcall(christmasSleigh.FireServer, christmasSleigh, "Call")
+                    sleighCooldownAt = tick() + 60
+                    task.wait(4)
+                    pcall(christmasSleigh.FireServer, christmasSleigh, "Depart")
+                    task.wait(3)
+                    pcall(christmasSleigh.FireServer, christmasSleigh, "Done")
+                    return
+                end
                 local nearestMouth, nearestDistance
                 for _, mouth in ipairs(CollectionService:GetTagged("ChristmasChimneyMouth")) do
                     if mouth:IsA("BasePart") and mouth:GetAttribute("Open") then
@@ -7037,7 +7075,9 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
             if boxes then
                 for _, giftBox in ipairs(boxes:GetChildren()) do
                     local body = giftBox:FindFirstChild("BoxBody", true)
-                    if body and body:IsA("BasePart") and giftBox:GetAttribute("GiftBoxState") == "Idle" then
+                    local readyAt = giftBoxCooldowns[giftBox]
+                    if body and body:IsA("BasePart") and giftBox:GetAttribute("GiftBoxState") == "Idle"
+                        and (not readyAt or tick() >= readyAt) then
                         christmasStatusText("Collecting Christmas gift boxes")
                         Nav.ToTarget(CFrame.new(body.Position + Vector3.new(0, 8, 0)))
                         if (root.Position - body.Position).Magnitude <= 12 then
@@ -7046,6 +7086,7 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
                             if registerAttack and registerHit then
                                 registerAttack:FireServer(0)
                                 registerHit:FireServer(body, {})
+                                giftBoxCooldowns[giftBox] = tick() + 120
                             end
                         end
                         return
