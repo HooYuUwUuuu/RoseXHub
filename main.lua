@@ -3220,13 +3220,9 @@ do
         end))
     end
 
-    -- Cleanup FloatForce when idle & keep SimulationRadius high so BringMob holds real server ownership
+    -- Cleanup FloatForce when idle. BringMob updates SimulationRadius only while it is active.
     RoseXHub.TrackConnection(RunService.RenderStepped:Connect(function()
         if not RoseXHub.IsAliveRun() then return end
-        local setHidden = RoseXHub.Genv and RoseXHub.Genv.sethiddenproperty
-        if type(setHidden) == "function" then
-            pcall(setHidden, LocalPlayer, "SimulationRadius", 5000)
-        end
         local char = LocalPlayer.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if hrp and hrp:FindFirstChild("FloatForce") and not TweenManager.currentTween and TweenManager.QuestClaimCount == 0 and not Nav.ToggleNoclip() then
@@ -3730,6 +3726,7 @@ do
     end
 
     local monitoredBringHealth = setmetatable({}, { __mode = "k" })
+    local lastSimulationRadiusUpdate = 0
     function Combat.BringMob(targetMob)
         if Settings["Bring Mob"] == false or not targetMob or not World.IsMobAlive(targetMob) then return end
         local char = LocalPlayer.Character
@@ -3737,8 +3734,10 @@ do
         if not hrp then return end
 
         local setHidden = RoseXHub.Genv and RoseXHub.Genv.sethiddenproperty
-        if type(setHidden) == "function" then
+        local now = os.clock()
+        if type(setHidden) == "function" and now - lastSimulationRadiusUpdate >= 1 then
             pcall(setHidden, LocalPlayer, "SimulationRadius", 5000)
+            lastSimulationRadiusUpdate = now
         end
 
         -- Always anchor around the live targetMob position so brought mobs never drift out of attack range
