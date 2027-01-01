@@ -4,6 +4,9 @@
 -- Load via: loadstring(game:HttpGet("<RAW_GITHUB_URL>/main.lua"))()
 --==============================================================================
 
+local MAIN_FILE_API_URL = "https://api.github.com/repos/HooYuUwUuuu/RoseXHub/contents/main.lua?ref=main"
+local MAIN_FILE_RAW_URL = "https://raw.githubusercontent.com/HooYuUwUuuu/RoseXHub/main/main.lua"
+
 if not game:IsLoaded() then
     pcall(function()
         game.Loaded:Wait()
@@ -12,7 +15,7 @@ end
 
 local RoseXHub = {
     Name = "HooYuUwU",
-    Version = "v2.0",
+    Version = "v2.1",
     Folder = "RoseXHub",
     RunId = os.clock(),
     Connections = {},
@@ -93,6 +96,57 @@ end
 do
     local genv = (type(getgenv) == "function" and getgenv()) or _G
     RoseXHub.Genv = genv
+
+    local function runUpdatedMainIfNeeded()
+        local httpService = game:GetService("HttpService")
+        local requestOk, metadataJson = pcall(game.HttpGet, game, MAIN_FILE_API_URL)
+        if not requestOk then
+            warn("[RoseXHub] Could not check for main.lua updates: " .. tostring(metadataJson))
+            return false
+        end
+
+        local decodeOk, metadata = pcall(function()
+            return httpService:JSONDecode(metadataJson)
+        end)
+        if not decodeOk or type(metadata) ~= "table" or type(metadata.sha) ~= "string" then
+            warn("[RoseXHub] Could not read the main.lua update metadata.")
+            return false
+        end
+
+        local latestSha = metadata.sha
+        if genv.__RoseXHub_MAIN_SHA == latestSha
+            and genv.__RoseXHub_MAIN_VERSION == RoseXHub.Version then
+            return false
+        end
+
+        local sourceUrl = MAIN_FILE_RAW_URL .. "?sha=" .. latestSha
+        local sourceOk, source = pcall(game.HttpGet, game, sourceUrl)
+        if not sourceOk or type(source) ~= "string" then
+            warn("[RoseXHub] Could not download the updated main.lua: " .. tostring(source))
+            return false
+        end
+
+        local compile = loadstring
+        if type(compile) ~= "function" then
+            warn("[RoseXHub] Cannot apply main.lua updates because loadstring is unavailable.")
+            return false
+        end
+
+        local compileOk, entryPoint, compileError = pcall(compile, source)
+        if not compileOk or type(entryPoint) ~= "function" then
+            warn("[RoseXHub] Could not compile the updated main.lua: " .. tostring(compileError or entryPoint))
+            return false
+        end
+
+        genv.__RoseXHub_MAIN_SHA = latestSha
+        genv.__RoseXHub_MAIN_VERSION = source:match('Version%s*=%s*"([^"]+)"') or RoseXHub.Version
+        entryPoint()
+        return true
+    end
+
+    if runUpdatedMainIfNeeded() then
+        return
+    end
 
     -- Clean up previous execution in the same session so re-execute works cleanly
     if type(genv.__RoseXHub_CLEANUP) == "function" then
@@ -346,6 +400,13 @@ do
         genv.__RoseXHub_RUN_ID = -1
         for k in pairs(RoseXHub.Loops) do
             RoseXHub.Loops[k] = false
+        end
+        local tweenManager = RoseXHub.Nav.TweenManager
+        if tweenManager and type(tweenManager.ForceRelease) == "function" then
+            local ok, err = pcall(tweenManager.ForceRelease)
+            if not ok then
+                warn("[RoseXHub] Tween cleanup failed: " .. tostring(err))
+            end
         end
         for _, conn in ipairs(RoseXHub.Connections) do
             pcall(function()
@@ -4794,6 +4855,8 @@ function RoseXHub.Modules.BuildCorePages(Main, Loader)
         ["Auto Stats"] = "Tu Dong Cong Diem",
         ["Auto Translate"] = "Tu Dong Dich UI",
         ["Stop Tween"] = "Dung Tween",
+        ["Turn Off Script (Full Cleanup)"] = "Tat Script (Don Dep Toan Bo)",
+        ["Auto Clean Memory (60s)"] = "Tu Dong Don Bo Nho (60s)",
         ["Noclip"] = "Xuyen Tuong (Noclip)",
         ["Server Hop"] = "Chuyen Server",
     }
@@ -7044,6 +7107,24 @@ function RoseXHub.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
     local SecMiscPerf = PageMisc.CreateSection("Misc & Performance")
     SecMiscPerf.CreateToggle({ Title = "Auto rejoin Disconnect", Default = Config.Get("Auto rejoin Disconnect", true) }, function(on)
         Config.Save("Auto rejoin Disconnect", on)
+    end)
+    SecMiscPerf.CreateToggle({ Title = "Auto Clean Memory (60s)", Default = Config.Get("Auto Clean Memory (60s)", true) }, function(on)
+        Config.Save("Auto Clean Memory (60s)", on)
+    end)
+    local warnedAboutMissingMemoryCleanup = false
+    RoseXHub.SpawnLoop("AutoMemoryCleanup", 60, function()
+        if not Settings["Auto Clean Memory (60s)"] then return end
+        if type(collectgarbage) ~= "function" then
+            if not warnedAboutMissingMemoryCleanup then
+                warn("[RoseXHub] Automatic memory cleanup is unavailable: collectgarbage is not supported.")
+                warnedAboutMissingMemoryCleanup = true
+            end
+            return
+        end
+        collectgarbage("collect")
+    end)
+    SecMiscPerf.CreateButton({ Title = "Turn Off Script (Full Cleanup)" }, function()
+        RoseXHub.Genv.__RoseXHub_CLEANUP()
     end)
     SecMiscPerf.CreateButton({ Title = "FPS Boost (Reduce Graphics)" }, function()
         pcall(function()
